@@ -175,32 +175,14 @@ def apply_pagination(players: list[dict], offset: int, limit: int) -> dict:
     }
 
 
-async def parse_player_search(
-    client: BlizzardClientPort,
+def build_player_search_result(
+    json_data: list[dict],
     name: str,
     order_by: str = "name:asc",
     offset: int = 0,
     limit: int = 10,
 ) -> dict:
-    """
-    High-level function to search for players
-
-    Args:
-        client: Blizzard HTTP client
-        name: Player name to search
-        order_by: Ordering (default: "name:asc")
-        offset: Pagination offset (default: 0)
-        limit: Pagination limit (default: 10)
-
-    Returns:
-        Dict with total count and paginated player results
-
-    Raises:
-        ParserParsingError: If unexpected payload structure
-    """
-    logger.info("Fetching player search data from Blizzard...")
-    json_data = await fetch_player_search_json(client, name)
-
+    """Filter, transform, order and paginate a raw Blizzard search payload."""
     logger.info("Filtering players by name...")
     players = filter_players_by_name(json_data, name)
 

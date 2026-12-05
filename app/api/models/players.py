@@ -1000,10 +1000,11 @@ class PlayerNotFoundError(BaseModel):
         description=(
             "Seconds to wait before retrying this request. "
             "Follows exponential backoff with settings: "
-            "base=600s (10min), multiplier=3, max=21600s (6h). "
-            "Progression: 600s → 1800s → 5400s → 21600s (capped)"
+            "base=600s (10min), multiplier=3, max=3600s (1h). "
+            "Progression: 600s → 1800s → 3600s (capped). "
+            "Resets once the player is found again."
         ),
-        examples=[600, 1800, 5400, 21600],
+        examples=[600, 1800, 3600],
         gt=0,
     )
     next_check_at: int = Field(

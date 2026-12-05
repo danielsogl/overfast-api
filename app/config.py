@@ -116,7 +116,7 @@ class Settings(BaseSettings):
     # Unknown player exponential backoff configuration
     unknown_player_initial_retry: int = 600  # 10 minutes (first check)
     unknown_player_retry_multiplier: int = 3  # retry_after *= 3 each check
-    unknown_player_max_retry: int = 21600  # 6 hours cap
+    unknown_player_max_retry: int = 3600  # 1 hour cap
 
     # Minimum check_count to retain a player status entry on shutdown.
     # Entries with check_count strictly below this value (and their associated

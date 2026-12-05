@@ -1776,3 +1776,180 @@ class TestServesStaleWithinCeiling:
             await svc._execute_player_request("abc123|def456", "key", lambda _p: {})
 
         fetch.assert_awaited()
+
+
+# ---------------------------------------------------------------------------
+# Finding one's own account: discriminator, casing, input cleanup, backoff
+# ---------------------------------------------------------------------------
+
+
+def _search_entry(name: str, url: str, *, public: bool = True) -> dict:
+    return {
+        "name": name,
+        "url": url,
+        "avatar": None,
+        "namecard": None,
+        "title": None,
+        "lastUpdated": 1700000000,
+        "isPublic": public,
+    }
+
+
+# Three public accounts named Alex, as Blizzard's search lists them.
+_ALEX_SEARCH = [
+    _search_entry("Alex", "aaa%7C111"),
+    _search_entry("Alex", "bbb%7C222"),
+    _search_entry("alex", "ccc%7C333"),
+]
+
+
+def _career(found: dict[str, str]) -> AsyncMock:
+    """fetch_player_html stand-in. Like Blizzard, every BattleTag redirects
+    to some Blizzard ID; only a known one has a profile on the page."""
+
+    async def fetch(_client, player_id: str) -> tuple[str, str]:
+        if player_id in found:
+            return _TEKROP_HTML, found[player_id]
+        return "<html><body>Not found</body></html>", f"hash|{player_id}"
+
+    return AsyncMock(side_effect=fetch)
+
+
+async def _search(svc: PlayerService, name: str, career: AsyncMock) -> dict:
+    with (
+        patch(
+            "app.domain.services.player_service.fetch_player_search_json",
+            new_callable=AsyncMock,
+            return_value=[dict(entry) for entry in _ALEX_SEARCH],
+        ) as search_json,
+        patch("app.domain.services.player_service.fetch_player_html", career),
+    ):
+        data = await svc.search_players(name, "name:asc", 0, 20, "key")
+    search_json.assert_awaited_once()
+    return data
+
+
+class TestSearchFindsOneAccount:
+    @pytest.mark.asyncio
+    async def test_battletag_returns_only_that_account(self):
+        data = await _search(
+            _make_service(), "Alex-1234", _career({"Alex-1234": "bbb|222"})
+        )
+        assert data["total"] == 1
+        assert data["results"][0]["player_id"] == "bbb%7C222"
+
+    @pytest.mark.asyncio
+    async def test_account_missing_from_name_search_is_still_returned(self):
+        """Private, or past Blizzard's 100-account cap."""
+        data = await _search(
+            _make_service(), "Alex-9999", _career({"Alex-9999": "zzz|999"})
+        )
+        assert data["total"] == 1
+        result = data["results"][0]
+        assert result["player_id"] == "zzz%7C999"
+        assert result["name"] == "Alex"
+        assert result["is_public"] is None
+
+    @pytest.mark.asyncio
+    async def test_wrong_casing_is_corrected(self):
+        career = _career({"Alex-1234": "bbb|222"})
+        data = await _search(_make_service(), "ALEX-1234", career)
+        assert data["results"][0]["player_id"] == "bbb%7C222"
+        tried = [call.args[1] for call in career.await_args_list]
+        assert tried[0] == "ALEX-1234"
+        assert "Alex-1234" in tried
+
+    @pytest.mark.asyncio
+    async def test_unknown_battletag_lists_by_name(self):
+        data = await _search(_make_service(), "Alex-0000", _career({}))
+        assert data["total"] == len(_ALEX_SEARCH)
+
+    @pytest.mark.asyncio
+    async def test_failed_lookup_lists_by_name(self):
+        career = AsyncMock(side_effect=RuntimeError("Blizzard timed out"))
+        data = await _search(_make_service(), "Alex-1234", career)
+        assert data["total"] == len(_ALEX_SEARCH)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("name", ["Alex#1234", " Alex-1234 ", "Alex#1234\n"])
+    async def test_pasted_input_is_cleaned(self, name: str):
+        data = await _search(_make_service(), name, _career({"Alex-1234": "bbb|222"}))
+        assert data["results"][0]["player_id"] == "bbb%7C222"
+
+    @pytest.mark.asyncio
+    async def test_name_only_skips_the_career_lookup(self):
+        career = _career({})
+        data = await _search(_make_service(), "alex", career)
+        assert data["total"] == len(_ALEX_SEARCH)
+        career.assert_not_awaited()
+
+
+class TestProfileLookupCorrectsCasing:
+    @pytest.mark.asyncio
+    async def test_redirect_retries_the_spellings_from_search(self):
+        svc = _make_service()
+        career = _career({"Alex-1234": "bbb|222"})
+        with patch("app.domain.services.player_service.fetch_player_html", career):
+            identity = await svc._resolve_via_redirect(
+                "aLeX-1234", "aLeX-1234", [dict(e) for e in _ALEX_SEARCH]
+            )
+        assert identity.blizzard_id == "bbb|222"
+        assert identity.battletag_input == "Alex-1234"
+
+    @pytest.mark.asyncio
+    async def test_unknown_in_every_spelling_keeps_the_typed_tag(self):
+        svc = _make_service()
+        with patch("app.domain.services.player_service.fetch_player_html", _career({})):
+            identity = await svc._resolve_via_redirect(
+                "aLeX-1234", "aLeX-1234", [dict(e) for e in _ALEX_SEARCH]
+            )
+        assert identity.blizzard_id == "aLeX-1234"
+        assert identity.battletag_input == "aLeX-1234"
+
+    @pytest.mark.asyncio
+    async def test_retries_are_bounded(self):
+        svc = _make_service()
+        casings = ["ab", "aB", "Ab", "AB"]
+        search = [_search_entry(c, f"{i}%7C{i}") for i, c in enumerate(casings)]
+        career = _career({})
+        with patch("app.domain.services.player_service.fetch_player_html", career):
+            await svc._resolve_via_redirect("ab-1", "ab-1", search)
+        # The typed spelling plus at most three others.
+        assert career.await_count == 4  # noqa: PLR2004
+
+    @pytest.mark.asyncio
+    async def test_bare_name_is_fetched_once(self):
+        svc = _make_service()
+        career = _career({})
+        with patch("app.domain.services.player_service.fetch_player_html", career):
+            identity = await svc._resolve_via_redirect(
+                "alex", "alex", [dict(e) for e in _ALEX_SEARCH]
+            )
+        assert career.await_count == 1
+        assert identity.blizzard_id == "alex"
+
+
+class TestUnknownBackoffResets:
+    @pytest.mark.asyncio
+    async def test_cold_fetch_clears_both_spellings(self):
+        cache = AsyncMock()
+        svc = _make_service(cache=cache)
+        with (
+            patch(
+                "app.domain.services.player_service.fetch_player_summary_json",
+                new_callable=AsyncMock,
+                return_value=[],
+            ),
+            patch(
+                "app.domain.services.player_service.fetch_player_html",
+                _career({"TeKrop-2217": "abc123|def456"}),
+            ),
+            patch(
+                "app.domain.services.player_service.parse_player_profile_html",
+                return_value={"summary": {}, "stats": {}},
+            ),
+        ):
+            await svc._execute_player_request("TeKrop-2217", None, lambda _p: {})
+
+        cleared = {call.args[0] for call in cache.delete_player_status.await_args_list}
+        assert cleared == {"TeKrop-2217", "abc123|def456"}

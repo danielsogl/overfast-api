@@ -1,6 +1,7 @@
 """Player domain service — career, stats, summary, and search"""
 
 import asyncio
+import re
 import time
 from collections import Counter, OrderedDict
 from contextlib import asynccontextmanager
@@ -33,7 +34,11 @@ from app.domain.parsers.player_profile import (
     is_expected_html_locale,
     parse_player_profile_html,
 )
-from app.domain.parsers.player_search import parse_player_search
+from app.domain.parsers.player_search import (
+    build_player_search_result,
+    fetch_player_search_json,
+    transform_player_search_results,
+)
 from app.domain.parsers.player_snapshot import (
     build_player_sessions,
     build_player_snapshot,
@@ -44,7 +49,11 @@ from app.domain.parsers.player_summary import (
     fetch_player_summary_json,
     parse_player_summary_json,
 )
-from app.domain.parsers.utils import is_blizzard_id
+from app.domain.parsers.utils import (
+    is_blizzard_id,
+    match_player_by_blizzard_id,
+    parse_html_root,
+)
 from app.domain.services.base_service import BaseService, SwrResult
 from app.infrastructure.logger import logger
 
@@ -153,6 +162,23 @@ _DEFAULT_DIFF_WINDOW = 86400
 # that does not occur.
 _DIFF_SNAPSHOT_LIMIT = 500
 
+# A search input with a discriminator ("Name-1234") names exactly one account.
+_BATTLETAG_PATTERN = re.compile(r"[^-]+-\d+")
+
+# Blizzard's career URLs match the BattleTag name case-sensitively, its name
+# search does not. How many other spellings from the search to try after the
+# typed one 404s: each is one more Blizzard request.
+_MAX_CASING_RETRIES = 3
+
+
+def _has_profile_content(html: str) -> bool:
+    """False for Blizzard's page for an unknown BattleTag."""
+    try:
+        parse_html_root(html)
+    except ParserParsingError:
+        return False
+    return True
+
 
 class PlayerService(BaseService):
     """Domain service for all player-related endpoints.
@@ -173,14 +199,30 @@ class PlayerService(BaseService):
         limit: int,
         cache_key: str,
     ) -> dict:
-        """Search for players by name — Valkey-only cache, no persistent storage."""
+        """Search for players by name — Valkey-only cache, no persistent storage.
+
+        A full BattleTag resolves to that one account. Blizzard's name search
+        cannot do it: its payload has no discriminator, it holds public
+        profiles only, and it stops at 100 accounts — so "Alex-1234" used to
+        come back as up to 100 indistinguishable "Alex" rows, without the
+        user's own account whenever it was private or past the cap.
+        """
+        # Pasted or autocompleted input: a trailing space or a literal "#"
+        # matched nobody.
+        name = name.strip().replace("#", "-")
         try:
-            data = await parse_player_search(
-                self.blizzard_client,
-                name=name,
-                order_by=order_by,
-                offset=offset,
-                limit=limit,
+            json_data = await fetch_player_search_json(self.blizzard_client, name)
+            exact = (
+                await self._search_exact_battletag(name, json_data)
+                if _BATTLETAG_PATTERN.fullmatch(name)
+                else None
+            )
+            data = (
+                {"total": 1, "results": [exact][offset : offset + limit]}
+                if exact
+                else build_player_search_result(
+                    json_data, name, order_by, offset, limit
+                )
             )
         except ParserParsingError as exc:
             search_name = name.split("-", 1)[0]
@@ -193,6 +235,79 @@ class PlayerService(BaseService):
             cache_key, data, settings.search_account_path_cache_timeout
         )
         return data
+
+    async def _search_exact_battletag(
+        self, battletag: str, search_json: list[dict]
+    ) -> dict | None:
+        """The search result for exactly *battletag*, or None to list by name.
+
+        Best effort: any failure here (unknown tag, Blizzard timeout) falls
+        back to the plain name search the caller already has.
+        """
+        try:
+            _, blizzard_id, resolved = await self._fetch_career_any_casing(
+                battletag, search_json
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.info("Exact BattleTag lookup failed for {}: {}", battletag, exc)
+            return None
+        if blizzard_id is None:
+            return None
+
+        match = match_player_by_blizzard_id(search_json, blizzard_id)
+        if match is not None:
+            return transform_player_search_results([match])[0]
+
+        # Private, or beyond the 100 accounts the name search returns: the
+        # career page proves the account exists, the rest is unknown.
+        player_id = blizzard_id.replace("|", "%7C")
+        return {
+            "player_id": player_id,
+            "name": resolved.split("-", 1)[0],
+            "avatar": None,
+            "namecard": None,
+            "title": None,
+            "career_url": f"{settings.app_base_url}/players/{player_id}",
+            "blizzard_id": player_id,
+            "last_updated_at": None,
+            "is_public": None,
+        }
+
+    async def _fetch_career_any_casing(
+        self, battletag: str, search_json: list[dict]
+    ) -> tuple[str, str | None, str]:
+        """Fetch the career page of *battletag*, correcting the name's casing.
+
+        Returns ``(html, blizzard_id, battletag as Blizzard spells it)``.
+        ``blizzard_id`` is None when no spelling resolved; the HTML is then
+        Blizzard's not-found page for the typed spelling.
+
+        Blizzard redirects any BattleTag, known or not, to a Blizzard ID; an
+        unknown one lands on a page without profile content. The match is
+        case-sensitive: "tekrop-2217" is not found where "TeKrop-2217" is.
+        The name search is case-insensitive, so the spellings it returns are
+        the candidates to retry.
+        """
+        # A bare name (no discriminator) is fetched once, as typed.
+        name, separator, discriminator = battletag.partition("-")
+        others = dict.fromkeys(
+            player["name"]
+            for player in search_json
+            if separator
+            and isinstance(player.get("name"), str)
+            and player["name"] != name
+            and player["name"].casefold() == name.casefold()
+        )
+        first: tuple[str, str | None, str] | None = None
+        for casing in [name, *list(others)[:_MAX_CASING_RETRIES]]:
+            candidate = f"{casing}{separator}{discriminator}"
+            html, blizzard_id = await fetch_player_html(self.blizzard_client, candidate)
+            if blizzard_id is not None and _has_profile_content(html):
+                if casing != name:
+                    logger.info("Resolved {} as {}", battletag, candidate)
+                return html, blizzard_id, candidate
+            first = first or (html, None, battletag)
+        return cast("tuple[str, str | None, str]", first)
 
     # ------------------------------------------------------------------
     # Player summary  (GET /players/{player_id}/summary)
@@ -628,6 +743,7 @@ class PlayerService(BaseService):
                         # Persist the parse alongside the HTML ``_get_player_html``
                         # already wrote, so the very next read needs no parse.
                         await self._write_back_parsed(effective_id, parsed)
+                        await self._forget_unknown_player(player_id, effective_id)
                         # The data is now as fresh as it gets. _get_fresh_stored
                         # _profile reports the *stored* age even when it hands
                         # back None, so leaving it meant _check_player_staleness
@@ -951,11 +1067,24 @@ class PlayerService(BaseService):
     ) -> PlayerIdentity:
         """Resolve identity as a last resort via Blizzard redirect HTML fetch."""
         logger.info("No cached mapping — resolving via Blizzard redirect")
-        html, blizzard_id = await fetch_player_html(self.blizzard_client, player_id)
+        html, blizzard_id, resolved = await self._fetch_career_any_casing(
+            player_id, search_json
+        )
+        if blizzard_id is None:
+            # Unknown in every spelling: keep the old flow, which 404s on the
+            # page's missing main content.
+            return PlayerIdentity(
+                blizzard_id=player_id,
+                cached_html=html,
+                battletag_input=battletag_input,
+            )
+        # The corrected spelling is what gets stored, so a client that keeps
+        # asking with the wrong casing re-resolves on every cold request.
+        battletag_input = resolved
 
-        if blizzard_id and search_json:
+        if search_json:
             player_summary = parse_player_summary_json(
-                search_json, player_id, blizzard_id
+                search_json, resolved, blizzard_id
             )
             if player_summary:
                 return PlayerIdentity(
@@ -1006,6 +1135,22 @@ class PlayerService(BaseService):
         max_retry = settings.unknown_player_max_retry
         retry_after = base * (multiplier ** (check_count - 1))
         return min(int(retry_after), max_retry)
+
+    async def _forget_unknown_player(self, *player_ids: str) -> None:
+        """Drop the not-found backoff of a player that has just resolved.
+
+        Without this the check count only ever grew: a player who was not
+        found once (profile not yet public, a typo, a Blizzard hiccup) got the
+        next not-found under a cooldown three times longer, up to the cap,
+        even after resolving fine in between.
+        """
+        if not settings.unknown_players_cache_enabled:
+            return
+        try:
+            for player_id in dict.fromkeys(player_ids):
+                await self.cache.delete_player_status(player_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not clear unknown status of {}: {}", player_ids, exc)
 
     async def _mark_player_unknown(
         self,
