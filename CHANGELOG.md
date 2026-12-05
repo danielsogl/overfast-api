@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.28.6 (2026-12-05)
+
+### Bug Fixes
+
+- **players**: Find the account a BattleTag names, in any casing
+  ([`182de2c`](https://github.com/danielsogl/overfast-api/commit/182de2ce460fd452005f9780c26dc6554b81a4bc))
+
+
 ## v4.28.5 (2026-11-27)
 
 ### Bug Fixes
