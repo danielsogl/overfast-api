@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v4.28.7 (2026-12-06)
+
+### Bug Fixes
+
+- **data**: Fill in Hudson hitpoints from the wiki infobox
+  ([#95](https://github.com/danielsogl/overfast-api/pull/95),
+  [`7c302e4`](https://github.com/danielsogl/overfast-api/commit/7c302e402da88d581b67df24cfc63ddcab3329bb))
+
+### Build System
+
+- **deps**: Bump python deps, uv 0.13.13 and openresty 1.31.9.1-1
+  ([#94](https://github.com/danielsogl/overfast-api/pull/94),
+  [`3809c64`](https://github.com/danielsogl/overfast-api/commit/3809c64cd2ece6892d04796c1b453d351deea7cb))
+
+### Chores
+
+- **data**: Sync heroes.csv with Blizzard
+  ([#93](https://github.com/danielsogl/overfast-api/pull/93),
+  [`8e8d916`](https://github.com/danielsogl/overfast-api/commit/8e8d91641c0aa56465c53dab9e886a260b5bf99d))
+
+
 ## v4.28.6 (2026-12-05)
 
 ### Bug Fixes
