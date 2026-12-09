@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v4.29.1 (2026-12-09)
+
+### Bug Fixes
+
+- **cache**: Tell conditional-GET clients to revalidate every time
+  ([`94b07d7`](https://github.com/danielsogl/overfast-api/commit/94b07d7d54bff1852ed44c6051e55aadd8f5b5d1))
+
+- **heroes**: Refetch the stored Blizzard pages once to list Hudson
+  ([`410f655`](https://github.com/danielsogl/overfast-api/commit/410f65557c97239222893371dc667c88e19ef334))
+
+- **static**: Refetch a page stored under an older data version
+  ([`84f79c3`](https://github.com/danielsogl/overfast-api/commit/84f79c32efd06f9c461a5d606e8ea3d56a024583))
+
+
 ## v4.29.0 (2026-12-09)
 
 ### Features
