@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.29.0 (2026-12-09)
+
+### Features
+
+- **players**: Serve a current profile to no-cache requests
+  ([`a4abc4a`](https://github.com/danielsogl/overfast-api/commit/a4abc4a866d9f1501579e0f24f6f214264723da7))
+
+
 ## v4.28.7 (2026-12-06)
 
 ### Bug Fixes
