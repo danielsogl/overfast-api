@@ -54,6 +54,23 @@ class StaticDataService(BaseService):
             a cold-start fetch).
         """
         stored = await self._load_from_storage(config.storage_key)
+        if stored is not None and self._predates_data_version(stored, config):
+            # The data this source is merged with changed (a hero added to
+            # heroes.csv, a parser fix): the deploy that shipped it already
+            # emptied the api-cache, but re-parsing the stored page would still
+            # answer with Blizzard's page from before — a new hero stayed off
+            # /heroes for up to a day after its data was pushed. Fetch it again;
+            # serving the stored copy stays the fallback when Blizzard fails.
+            try:
+                return await self._cold_fetch(config)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "[SWR] {} refetch for data version {} failed ({}) — "
+                    "serving stored source",
+                    config.entity_type,
+                    DATA_VERSION,
+                    exc,
+                )
         if stored is not None:
             try:
                 return await self._serve_from_storage(stored, config)
@@ -68,6 +85,17 @@ class StaticDataService(BaseService):
                 )
 
         return await self._cold_fetch(config)
+
+    @staticmethod
+    def _predates_data_version(
+        stored: dict[str, Any], config: StaticFetchConfig
+    ) -> bool:
+        """Whether a stored Blizzard source was fetched under an older DATA_VERSION.
+
+        CSV sources are re-read from the file on every hit, so only parsed
+        (Blizzard) sources can be behind.
+        """
+        return config.parser is not None and stored["data_version"] != DATA_VERSION
 
     async def _load_from_storage(self, storage_key: str) -> dict[str, Any] | None:
         """Load raw + parsed source from the ``static_data`` table. Returns ``None`` on miss."""

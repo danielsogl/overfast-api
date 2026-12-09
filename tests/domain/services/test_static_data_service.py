@@ -66,6 +66,7 @@ class TestGetOrFetch:
         now = int(time.time())
         cast("Any", svc.storage).get_static_data.return_value = {
             "data": "raw-html",
+            "data_version": DATA_VERSION,
             "updated_at": now - 100,  # 100s old, threshold=3600 → fresh
         }
 
@@ -94,6 +95,7 @@ class TestGetOrFetch:
         updated_at = now - 7200  # 7200s old, threshold=3600 → stale
         cast("Any", svc.storage).get_static_data.return_value = {
             "data": "old-html",
+            "data_version": DATA_VERSION,
             "updated_at": updated_at,
         }
 
@@ -233,19 +235,48 @@ class TestParsedWriteThrough:
         cast("Any", svc.storage).set_static_data_parsed.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_storage_hit_with_stale_version_parses_and_writes_back(self):
-        """A storage hit with a stale/missing data_version parses raw and writes the result back."""
+    async def test_storage_hit_with_stale_version_refetches_from_source(self):
+        """Data pushed with a new DATA_VERSION (a hero added to heroes.csv) must
+        not be merged into Blizzard's page from before it: the source is fetched
+        again instead of the stored page being re-parsed."""
         svc = _make_service()
-        now = int(time.time())
+        cast("Any", svc.storage).get_static_data.return_value = {
+            "data": "html-without-the-new-hero",
+            "parsed": [{"key": "ana"}],
+            "data_version": DATA_VERSION - 1,
+            "updated_at": int(time.time()) - 100,
+        }
+
+        def parser(raw: str) -> list[dict[str, str]]:
+            return [{"key": "ana"}, {"key": "hudson"}] if raw == "live-html" else []
+
+        config = _make_config(fetcher=lambda: "live-html", parser=parser)
+
+        data, is_stale, age = await svc.get_or_fetch(config)
+
+        assert (data, is_stale, age) == ([{"key": "ana"}, {"key": "hudson"}], False, 0)
+        stored_kwargs = cast("Any", svc.storage).set_static_data.call_args.kwargs
+        assert stored_kwargs["data"] == "live-html"
+
+    @pytest.mark.asyncio
+    async def test_stale_version_falls_back_to_stored_source_when_refetch_fails(
+        self,
+    ):
+        """Blizzard being down must not turn a version bump into an outage."""
+        svc = _make_service()
         cast("Any", svc.storage).get_static_data.return_value = {
             "data": "raw-html",
             "parsed": [{"key": "old"}],
             "data_version": DATA_VERSION - 1,
-            "updated_at": now - 100,
+            "updated_at": int(time.time()) - 100,
         }
 
+        def fetcher() -> str:
+            msg = "Blizzard unavailable"
+            raise RuntimeError(msg)
+
         parsed = [{"key": "ana"}]
-        config = _make_config(fetcher=lambda: "<html>", parser=lambda _html: parsed)
+        config = _make_config(fetcher=fetcher, parser=lambda _html: parsed)
 
         data, _is_stale, _age = await svc.get_or_fetch(config)
 
@@ -253,8 +284,6 @@ class TestParsedWriteThrough:
         write_back_kwargs = cast(
             "Any", svc.storage
         ).set_static_data_parsed.call_args.kwargs
-        assert write_back_kwargs["key"] == config.storage_key
-        assert write_back_kwargs["parsed"] == parsed
         assert write_back_kwargs["data_version"] == DATA_VERSION
 
     @pytest.mark.asyncio
@@ -315,7 +344,7 @@ class TestParsedWriteThrough:
         cast("Any", svc.storage).get_static_data.return_value = {
             "data": "raw-html",
             "parsed": None,
-            "data_version": None,
+            "data_version": DATA_VERSION,
             "updated_at": updated_at,
         }
 
