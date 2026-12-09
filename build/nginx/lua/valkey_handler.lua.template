@@ -124,6 +124,14 @@ local function handle_valkey_request()
         ngx.header["X-Cache-Status"] = "hit"
     end
 
+    -- A client that revalidates with ETags is told to do exactly that: store,
+    -- but ask every time (RFC 9111 5.2.2.4). With max-age its own HTTP stack
+    -- answered from its cache for up to a day without asking us, so a new
+    -- hero or a fresh profile never reached it. Ours answers a 304 cheaply.
+    if ngx.var[CONDITIONAL_GET_HEADER_VAR] then
+        ngx.header["Cache-Control"] = "no-cache"
+    end
+
     -- X-Cache-TTL: remaining Valkey TTL (non-standard, kept for backward compat)
     ngx.header["${CACHE_TTL_HEADER}"] = cache_ttl
 

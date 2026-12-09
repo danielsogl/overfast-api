@@ -78,6 +78,10 @@ class ETagMiddleware(BaseHTTPMiddleware):
         body = b"".join([chunk async for chunk in response.body_iterator])
         etag = compute_etag(body)
         response.headers["ETag"] = etag
+        # Store but revalidate every time (RFC 9111 5.2.2.4): with max-age the
+        # client's own HTTP stack answered from its cache for up to a day
+        # without asking, so new data never reached it. A 304 is cheap.
+        response.headers["Cache-Control"] = "no-cache"
         headers = dict(response.headers)
 
         if _if_none_match(request.headers.get("if-none-match"), etag):

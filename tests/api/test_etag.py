@@ -110,6 +110,17 @@ def test_304_keeps_the_cache_metadata_headers(client: TestClient):
     assert response.headers["ETag"] == etag
 
 
+def test_declared_client_is_told_to_revalidate_every_time(client: TestClient):
+    """max-age let the client's HTTP cache answer for a day without asking."""
+    assert client.get("/heroes", headers=CONDITIONAL).headers["Cache-Control"] == (
+        "no-cache"
+    )
+
+
+def test_undeclared_client_keeps_max_age(client: TestClient):
+    assert "max-age" in client.get("/heroes").headers["Cache-Control"]
+
+
 def test_304_does_not_announce_a_content_length(client: TestClient):
     etag = client.get("/heroes", headers=CONDITIONAL).headers["ETag"]
 
