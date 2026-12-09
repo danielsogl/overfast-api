@@ -11,6 +11,7 @@ room for the junk.
 from typing import TYPE_CHECKING
 
 import pytest
+from starlette.requests import Request
 
 from app.api import helpers
 
@@ -72,3 +73,25 @@ class TestUndeclaredParamsCannotMultiplyEntries:
         client.get("/heroes?role=damage&utm_source=spam")
 
         assert len(set(observed_keys)) == 1, observed_keys
+
+
+class TestRequestedMaxServeAge:
+    """``Cache-Control: no-cache`` caps how old a served profile may be."""
+
+    @staticmethod
+    def _request(headers: dict[str, str]):
+        raw = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
+        return Request({"type": "http", "headers": raw})
+
+    def test_no_cache_asks_for_the_fresh_ceiling(self):
+        request = self._request({"Cache-Control": "No-Cache"})
+        assert (
+            helpers.requested_max_serve_age(request)
+            == helpers.settings.player_fresh_serve_age
+        )
+
+    def test_other_requests_keep_the_default(self):
+        assert helpers.requested_max_serve_age(self._request({})) is None
+        # The Mercy app sends no-store on every request; it must not opt in.
+        request = self._request({"Cache-Control": "no-store"})
+        assert helpers.requested_max_serve_age(request) is None

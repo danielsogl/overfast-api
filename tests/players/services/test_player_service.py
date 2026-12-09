@@ -475,6 +475,37 @@ class TestExecutePlayerRequest:
         data_factory.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_max_serve_age_overrides_the_setting(self):
+        """A caller's ceiling below the stored age forces the Blizzard fetch."""
+        storage = FakeStorage()
+        await storage.set_player_profile(
+            "abc123|def456",
+            html=_TEKROP_HTML,
+            summary=_PLAYER_SUMMARY,
+        )
+        storage._profiles["abc123|def456"]["updated_at"] -= 120
+        svc = _make_service(storage=storage)
+        fetch_html = AsyncMock(return_value=(_TEKROP_HTML, "abc123|def456"))
+
+        with (
+            patch(
+                "app.domain.services.player_service.is_blizzard_id", return_value=True
+            ),
+            patch("app.domain.services.player_service.fetch_player_html", fetch_html),
+            patch("app.domain.services.player_service.settings") as s,
+        ):
+            s.player_staleness_threshold = 99999
+            s.player_max_serve_age = 86400
+            s.prometheus_enabled = False
+            s.career_path_cache_timeout = 300
+            s.unknown_players_cache_enabled = False
+            await svc._execute_player_request(
+                "abc123|def456", "test-key", lambda _p: {}, max_serve_age=60
+            )
+
+        fetch_html.assert_awaited_once()
+
+    @pytest.mark.asyncio
     async def test_slow_path_calls_blizzard(self):
         """When no fresh profile in storage, Blizzard is called."""
         mock_response = Mock(

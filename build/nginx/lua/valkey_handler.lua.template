@@ -54,6 +54,15 @@ local function handle_valkey_request()
         return ngx.exec("@fallback")
     end
 
+    -- `Cache-Control: no-cache` asks for a copy revalidated at the origin
+    -- (RFC 9111 5.2.1.4), so the cached one must not answer it. The app sends
+    -- it only where a stale answer is wrong rather than just old: the
+    -- snapshots that bracket a play session.
+    local request_cache_control = ngx.var.http_cache_control
+    if request_cache_control and string.find(string.lower(request_cache_control), "no-cache", 1, true) then
+        return ngx.exec("@fallback")
+    end
+
     local valk = valkey:new()
     valk:set_timeout(1000)
     local ok, err = valk:connect("${VALKEY_HOST}", ${VALKEY_PORT})

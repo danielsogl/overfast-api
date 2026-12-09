@@ -317,6 +317,7 @@ class PlayerService(BaseService):
         self,
         player_id: str,
         cache_key: str,
+        max_serve_age: int | None = None,
     ) -> SwrResult[dict]:
         """Return player summary (name, avatar, competitive ranks, …)."""
 
@@ -326,7 +327,9 @@ class PlayerService(BaseService):
             # extract() below.
             return cast("dict", profile.get("summary") or {})
 
-        return await self._execute_player_request(player_id, cache_key, extract)
+        return await self._execute_player_request(
+            player_id, cache_key, extract, max_serve_age
+        )
 
     # ------------------------------------------------------------------
     # Player career  (GET /players/{player_id})
@@ -497,6 +500,7 @@ class PlayerService(BaseService):
         gamemode: PlayerGamemode | None,
         platform: PlayerPlatform | None,
         cache_key: str,
+        max_serve_age: int | None = None,
     ) -> SwrResult[dict]:
         """Return player statistics summary (winrate, kda, …)."""
 
@@ -505,7 +509,9 @@ class PlayerService(BaseService):
             # takes a bare dict — PlayerProfileData is one at runtime.
             return process_player_stats_summary(profile, gamemode, platform)
 
-        return await self._execute_player_request(player_id, cache_key, extract)
+        return await self._execute_player_request(
+            player_id, cache_key, extract, max_serve_age
+        )
 
     # ------------------------------------------------------------------
     # Player career stats  (GET /players/{player_id}/stats/career)
@@ -678,13 +684,16 @@ class PlayerService(BaseService):
         player_id: str,
         cache_key: str | None,
         data_factory: Callable[[PlayerProfileData], dict],
+        max_serve_age: int | None = None,
     ) -> SwrResult[dict]:
         """Resolve identity → get HTML → parse → compute data → update cache → return.
 
-        Fast path: if persistent storage has a profile fresher than
-        ``player_staleness_threshold``, all Blizzard calls are skipped and
-        the cached HTML + summary are used directly.
+        Fast path: if persistent storage has a profile no older than
+        ``max_serve_age`` (default ``player_max_serve_age``), all Blizzard
+        calls are skipped and the stored profile is used directly.
         """
+        if max_serve_age is None:
+            max_serve_age = settings.player_max_serve_age
         identity = PlayerIdentity()
         effective_id = player_id
         data: dict = {}
@@ -694,7 +703,7 @@ class PlayerService(BaseService):
         try:
             profile, age = await self._get_stored_profile(player_id)
 
-            if profile is not None and age <= settings.player_max_serve_age:
+            if profile is not None and age <= max_serve_age:
                 # Served whatever its age inside the ceiling, and that is the
                 # point. Past player_staleness_threshold this used to hand back
                 # None and drop into the Blizzard fetch below, so the first
@@ -722,7 +731,7 @@ class PlayerService(BaseService):
                 # firing their own redundant fetch.
                 async with single_flight(player_id):
                     profile, age = await self._get_stored_profile(player_id)
-                    if profile is not None and age <= settings.player_max_serve_age:
+                    if profile is not None and age <= max_serve_age:
                         stored_at = profile["updated_at"]
                         logger.info(
                             "Profile for {} was fetched by a concurrent request "

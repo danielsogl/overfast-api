@@ -289,6 +289,13 @@ class Settings(BaseSettings):
     # anyway, so this only ever governs the window in between.
     player_max_serve_age: int = 86400  # 24 hours
 
+    # The same ceiling for a request carrying `Cache-Control: no-cache`: a
+    # stored profile older than this is fetched from Blizzard before the
+    # request is answered. Serving up to player_max_serve_age is harmless for
+    # browsing, but not for a client diffing two reads — a session tracker's
+    # end snapshot served from before the session reports no games played.
+    player_fresh_serve_age: int = 60
+
     # TTL (seconds) for stale responses written to Valkey API cache.
     # Short enough that background refresh (typically seconds) will overwrite it
     # with fresh data before it expires; long enough to absorb burst traffic

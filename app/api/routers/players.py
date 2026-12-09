@@ -22,6 +22,7 @@ from app.api.helpers import (
     apply_swr_headers,
     build_cache_key,
     get_human_readable_duration,
+    requested_max_serve_age,
 )
 from app.api.helpers import routes_responses as common_routes_responses
 from app.api.models.errors import BlizzardErrorMessage
@@ -404,6 +405,7 @@ async def get_player_summary(
     data, is_stale, age = await service.get_player_summary(
         player_id=commons["player_id"],
         cache_key=cache_key,
+        max_serve_age=requested_max_serve_age(request),
     )
     apply_swr_headers(response, settings.career_path_cache_timeout, is_stale, age)
     return data
@@ -462,6 +464,7 @@ async def get_player_stats_summary(
         gamemode=gamemode,
         platform=platform,
         cache_key=cache_key,
+        max_serve_age=requested_max_serve_age(request),
     )
     apply_swr_headers(response, settings.career_path_cache_timeout, is_stale, age)
     return data

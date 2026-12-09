@@ -191,6 +191,18 @@ def build_cache_key(request: Request) -> str:
     return f"{path}?{query}" if query else path
 
 
+def requested_max_serve_age(request: Request) -> int | None:
+    """The player-profile serve ceiling a request asks for, if any.
+
+    ``Cache-Control: no-cache`` asks for a copy revalidated at the origin
+    (RFC 9111 5.2.1.4), which caps a stored profile at
+    ``player_fresh_serve_age``. Any other request returns ``None``: the
+    service then applies ``player_max_serve_age``.
+    """
+    cache_control = request.headers.get("Cache-Control", "").lower()
+    return settings.player_fresh_serve_age if "no-cache" in cache_control else None
+
+
 def apply_swr_headers(
     response: Response,
     cache_ttl: int,
