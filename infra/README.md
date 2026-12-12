@@ -22,7 +22,7 @@ A local `tofu plan` needs the same environment as the workflow (below); the PR p
 
 ## One-time setup by the owner
 
-1. Hetzner, in the project that holds `overfast-api-prod`: an API token with Read & Write; Object Storage bucket
+1. Hetzner, in the project Mercy (it holds `overfast-api-prod`): an API token with Read & Write; Object Storage bucket
    `overfast-tofu-state` in fsn1 (private) and S3 credentials for it.
 2. GitHub environment `infra` with the secrets `HCLOUD_TOKEN`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and
    `TOFU_STATE_PASSPHRASE` (at least 16 characters; losing it makes the state unreadable). Then the repository
