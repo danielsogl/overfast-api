@@ -265,9 +265,61 @@ class TestHeroSections:
 
         sections = hero_sections(html)
 
-        assert [hero for hero, _ in sections] == ["D.Mon", "wrecking Ball"]
+        assert [hero for hero, _, _ in sections] == ["D.Mon", "wrecking Ball"]
         assert "Armor reduced from 325 to 300." in sections[0][1]
         assert "Armor" not in sections[1][1]
+
+    def test_a_6v6_section_title_tags_its_heroes_until_the_next_title(self):
+        # December 8, 2026: untagged values under "6v6 Hero Updates" are 6v6.
+        html = (
+            '<h3 class="PatchNotes-patchTitle">Patch - December 8</h3>'
+            '<h4 class="PatchNotes-sectionTitle">5v5 Hero Updates</h4>'
+            '<h5 class="PatchNotesHeroUpdate-name">Mauga</h5>'
+            "<p>Armor health reduced from 150 to 125.</p>"
+            '<h4 class="PatchNotes-sectionTitle">6v6 Hero Updates</h4>'
+            '<h4 class="PatchNotes-sectionTitle">Damage</h4>'
+            '<h5 class="PatchNotesHeroUpdate-name">Tracer</h5>'
+            "<p>Base health reduced from 175 to 150.</p>"
+            '<h4 class="PatchNotes-sectionTitle">Major Hero Bug Fixes</h4>'
+            '<h5 class="PatchNotesHeroUpdate-name">Hazard</h5>'
+            '<h3 class="PatchNotes-patchTitle">Patch - December 3</h3>'
+            '<h5 class="PatchNotesHeroUpdate-name">Ana</h5>'
+        )
+
+        modes = [(hero, mode) for hero, _, mode in hero_sections(html)]
+
+        assert modes == [
+            ("Mauga", "5v5"),
+            ("Tracer", "6v6"),
+            ("Hazard", None),
+            ("Ana", None),
+        ]
+
+    def test_untagged_delta_in_a_6v6_section_is_checked_against_6v6(self):
+        rows = {
+            "Tracer": {
+                "role": "damage",
+                "health": "175",
+                "armor": "0",
+                "shields": "0",
+                "health_6v6": "175",
+                "armor_6v6": "0",
+                "shields_6v6": "0",
+            }
+        }
+        section = ("Tracer", "Base health reduced from 175 to 150.", "6v6")
+
+        findings = hitpoint_findings([section], rows)
+
+        assert findings == [
+            (
+                "fail",
+                (
+                    "Tracer health_6v6 is 175, but Blizzard changed it to 150 "
+                    "(patch note: health_6v6 from 175 to 150)"
+                ),
+            )
+        ]
 
 
 class TestRotationMapParsing:
