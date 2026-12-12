@@ -1,5 +1,5 @@
 # Use the OpenResty Alpine base image. Literal so Dependabot can bump it.
-FROM openresty/openresty:1.31.9.1-1-alpine-fat
+FROM openresty/openresty:1.31.9.1-2-alpine-fat
 
 # For envsubst command in entrypoint
 RUN apk add --no-cache gettext git zstd-dev
