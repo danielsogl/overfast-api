@@ -64,7 +64,6 @@ resource "hcloud_firewall" "prod" {
 resource "hcloud_primary_ip" "ipv4" {
   name              = "primary_ip-112658565"
   type              = "ipv4"
-  location          = "fsn1"
   assignee_type     = "server"
   assignee_id       = hcloud_server.prod.id
   auto_delete       = false
@@ -74,7 +73,6 @@ resource "hcloud_primary_ip" "ipv4" {
 resource "hcloud_primary_ip" "ipv6" {
   name              = "primary_ip-112658566"
   type              = "ipv6"
-  location          = "fsn1"
   assignee_type     = "server"
   assignee_id       = hcloud_server.prod.id
   auto_delete       = false
