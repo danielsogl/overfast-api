@@ -2,6 +2,33 @@
 
 <!-- version list -->
 
+## v4.29.2 (2026-12-12)
+
+### Bug Fixes
+
+- **heroes**: Read the December 8 6v6 section, apply its drift, bump deps
+  ([#100](https://github.com/danielsogl/overfast-api/pull/100),
+  [`1c6f8b9`](https://github.com/danielsogl/overfast-api/commit/1c6f8b9b4d7f92c9de027ef2b6faf15fd6ca60c7))
+
+### Build System
+
+- **deps**: Bump astral-sh/setup-uv ([#96](https://github.com/danielsogl/overfast-api/pull/96),
+  [`d2e1144`](https://github.com/danielsogl/overfast-api/commit/d2e11440a57d21be5372991d50a836a0e1d2ac4e))
+
+- **deps**: Bump openresty/openresty ([#98](https://github.com/danielsogl/overfast-api/pull/98),
+  [`9f86293`](https://github.com/danielsogl/overfast-api/commit/9f86293e0794db1f7c11250cc0cbb0fe4527111a))
+
+- **deps**: Bump the python group with 3 updates
+  ([#97](https://github.com/danielsogl/overfast-api/pull/97),
+  [`92224c3`](https://github.com/danielsogl/overfast-api/commit/92224c3e1a8c18f45743c6714bb17ee91b351e35))
+
+### Chores
+
+- **infra**: Manage the Hetzner server with OpenTofu
+  ([#99](https://github.com/danielsogl/overfast-api/pull/99),
+  [`c35a345`](https://github.com/danielsogl/overfast-api/commit/c35a34593cb7bcad81b9b66396a4b5076c5f4117))
+
+
 ## v4.29.1 (2026-12-09)
 
 ### Bug Fixes
