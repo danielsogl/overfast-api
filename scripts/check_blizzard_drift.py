@@ -362,17 +362,49 @@ _HERO_HEADING = re.compile(
 _TANK_ROLE_PASSIVE = 150
 
 
-def hero_sections(html: str) -> list[tuple[str, str]]:
-    """Split patch-note HTML into (hero, flattened body) pairs."""
-    parts = _HERO_HEADING.split(html)
+# Since December 8, 2026 a patch can split hero changes into "5v5 Hero Updates"
+# and "6v6 Hero Updates" sections, and the values inside the 6v6 one carry no
+# per-line "(6v6)" tag. Reading them as 5v5 failed 45 heroes at once. The
+# section applies until the next section title that is not a role, or the next
+# patch title.
+_SECTION_OR_PATCH_TITLE = re.compile(
+    r'<h\d[^>]*class="[^"]*PatchNotes-(?:sectionTitle|patchTitle)[^"]*"[^>]*>([^<]*)</h\d>'
+)
+
+
+def _mode_at(html: str, position: int) -> str | None:
+    """Return "6v6" or "5v5" if the title governing *position* names one."""
+    # The role titles (Tank, Damage, Support) sit flat under the mode title, as
+    # siblings rather than children, so they must not end its scope.
+    titles = [
+        m
+        for m in _SECTION_OR_PATCH_TITLE.finditer(html)
+        if m.start() < position
+        and m[1].strip().lower() not in {"tank", "damage", "support"}
+    ]
+    if not titles:
+        return None
+    mode = re.search(r"\b(5v5|6v6)\b", titles[-1][1], re.IGNORECASE)
+    return mode[1].lower() if mode else None
+
+
+def hero_sections(html: str) -> list[tuple[str, str, str | None]]:
+    """Split patch-note HTML into (hero, flattened body, section mode) triples."""
+    headings = list(_HERO_HEADING.finditer(html))
+    ends = [h.start() for h in headings[1:]] + [len(html)]
     return [
-        (hero.strip(), re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)))
-        for hero, body in zip(parts[1::2], parts[2::2], strict=True)
+        (
+            heading[1].strip(),
+            re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[heading.end() : end])),
+            _mode_at(html, heading.start()),
+        )
+        for heading, end in zip(headings, ends, strict=True)
     ]
 
 
 def hitpoint_findings(
-    sections: list[tuple[str, str]], rows: dict[str, dict[str, str]]
+    sections: list[tuple[str, str]] | list[tuple[str, str, str | None]],
+    rows: dict[str, dict[str, str]],
 ) -> list[tuple[str, str]]:
     """Classify every published hitpoint delta against heroes.csv.
 
@@ -410,7 +442,8 @@ def hitpoint_findings(
         for suffix in ("", "_6v6")
     }
 
-    for heading, body in sections:
+    # A section without a mode (older pages, hand-built tests) means 5v5.
+    for heading, body, *section_mode in sections:
         hero = by_heading.get(heading.lower())
         if hero is None:
             # A hero we do not carry yet; the heroes index check reports that.
@@ -418,7 +451,8 @@ def hitpoint_findings(
         row = rows[hero]
 
         for match in _DELTA_PATTERN.finditer(body):
-            six = (match["mode"] or "").lower() == "6v6"
+            mode = match["mode"] or (section_mode[0] if section_mode else None)
+            six = (mode or "").lower() == "6v6"
             column = _HITPOINT_FIELDS[match["field"].lower()] + ("_6v6" if six else "")
             # 6v6 drops the passive's health bonus, so its column holds the base.
             passive = (
@@ -493,7 +527,7 @@ def check_hitpoints_against_patch_notes() -> None:
     for level, message in findings:
         (fail if level == "fail" else warn)(message)
 
-    changes = sum(len(_DELTA_PATTERN.findall(body)) for _, body in sections)
+    changes = sum(len(_DELTA_PATTERN.findall(body)) for _, body, _ in sections)
     print(
         f"  checked {changes} published change(s) across {len(sections)} hero section(s)"
     )
