@@ -147,3 +147,8 @@ dump.rdb
 # Both are mounted into the containers from the host, never built in.
 *.p8
 secrets/
+
+# OpenTofu
+infra/.terraform/
+infra/*.tfplan
+infra/tfplan
