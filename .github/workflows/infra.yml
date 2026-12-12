@@ -1,0 +1,71 @@
+name: Infrastructure (OpenTofu)
+
+# infra/: the only way the Hetzner server changes. Pull requests check the format, validate and show the plan;
+# main applies it. Plan and apply stay off until the owner sets the repository variable INFRA_ENABLED=true and
+# the secrets of the environment infra (listed in infra/README.md).
+
+on:
+  pull_request:
+    paths: &paths
+      - 'infra/**'
+      - 'mise.toml'
+      - '.github/workflows/infra.yml'
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never two runs against the same state; an apply is not cancelled halfway.
+  group: infra
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: opentofu
+      - run: tofu fmt -check -recursive
+      - run: tofu init -backend=false -input=false
+      - run: tofu validate
+
+  plan-apply:
+    needs: check
+    if: vars.INFRA_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: infra
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      TF_VAR_state_passphrase: ${{ secrets.TOFU_STATE_PASSPHRASE }}
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: opentofu
+      - run: tofu init -input=false
+      - name: Plan
+        run: tofu plan -input=false -lock-timeout=5m -out=tfplan
+      - name: Apply
+        if: github.event_name != 'pull_request'
+        run: tofu apply -input=false -lock-timeout=5m tfplan
