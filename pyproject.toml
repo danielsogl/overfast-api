@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
     "asyncpg==0.32.*",
-    "fastapi[standard-no-fastapi-cloud-cli]==0.165.*",
+    "fastapi[standard-no-fastapi-cloud-cli]==0.168.*",
     "httpx2[http2]==2.18.*",
     "loguru==0.8.*",
     "pydantic==2.14.*",
@@ -43,11 +43,11 @@ dev = [
     "pytest-asyncio==1.5.*",
     "pytest-cov==7.1.*",
     "pytest-randomly==5.1.*",
-    "pytest-xdist==3.8.*",
+    "pytest-xdist==3.9.*",
     "import-linter==2.17.*",
     "ruff==0.17.*",
     "pre-commit==4.7.*",
-    "ty==1.2.*",
+    "ty==1.4.*",
 ]
 
 [tool.pytest.ini_options]
