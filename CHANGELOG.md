@@ -2,6 +2,56 @@
 
 <!-- version list -->
 
+## v4.29.3 (2026-12-28)
+
+### Bug Fixes
+
+- **blizzard**: Stop queued requests after a 403 and map connection errors to 504
+  ([`1a2dfd9`](https://github.com/danielsogl/overfast-api/commit/1a2dfd9d84b0689554f715b4a6e748904fb58fdf))
+
+- **heroes**: Apply the December 18 6v6 hitpoint changes
+  ([`8cd9ba5`](https://github.com/danielsogl/overfast-api/commit/8cd9ba55e83215a02c30755e53b240dc6cbea689))
+
+- **heroes**: Retry failed history slices and keep /patch-notes complete in the cache
+  ([`7d7f2a6`](https://github.com/danielsogl/overfast-api/commit/7d7f2a6f1a4d5601a0a416059fdd2eef41dafd3f))
+
+- **nginx**: Look up the cache under the key the app writes
+  ([`1d50710`](https://github.com/danielsogl/overfast-api/commit/1d507101b08d942c67db7f68f9d5b77ddf0fa743))
+
+- **ops**: Notice a dead worker, leave Valkey headroom, check history tables in backups
+  ([`345d237`](https://github.com/danielsogl/overfast-api/commit/345d2378c04d010503b327d0602f33678d0fbe4b))
+
+- **players**: Key snapshots on the Blizzard ID and respect the not-found cooldown in batches
+  ([`d429e86`](https://github.com/danielsogl/overfast-api/commit/d429e8655f55fee537460411109c3234218c7377))
+
+- **push**: Alert BattleTag subscribers and stop losing rank moves
+  ([`27d69a1`](https://github.com/danielsogl/overfast-api/commit/27d69a1b89ac33eccc403f4c85161adc0d400fcb))
+
+- **static**: Share one Blizzard fetch between concurrent misses
+  ([`653f745`](https://github.com/danielsogl/overfast-api/commit/653f745b0c3eeb8236462d5d2c7a8dfe8a686a06))
+
+### Build System
+
+- **deps**: Update all Python packages and the uv image
+  ([`5410c46`](https://github.com/danielsogl/overfast-api/commit/5410c46f24394b61fa11b42c37542d2841ec76cb))
+
+- **infra**: Update OpenTofu to 1.13.13 and the hcloud provider to 1.72.0
+  ([`43709d1`](https://github.com/danielsogl/overfast-api/commit/43709d13e61dbb73c35399221138d2170477b00c))
+
+- **postgres**: Move to postgres 19
+  ([`7ce5c91`](https://github.com/danielsogl/overfast-api/commit/7ce5c91264cf785aa37e1dd9cfb7988ca6a9d573))
+
+### Chores
+
+- Point the client identity at this fork and drop unused cache code
+  ([`3a1cfa1`](https://github.com/danielsogl/overfast-api/commit/3a1cfa1cd4617bda4d206f8e016306b35a2e1392))
+
+### Documentation
+
+- **ops**: State that the Postgres backup is local only
+  ([`f3c63e3`](https://github.com/danielsogl/overfast-api/commit/f3c63e3841f4172ea0a7909be28fbe636c13bf25))
+
+
 ## v4.29.2 (2026-12-12)
 
 ### Bug Fixes
