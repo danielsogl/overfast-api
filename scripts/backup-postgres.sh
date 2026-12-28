@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
-# Nightly pg_dump of the OverFast postgres cache.
+# Nightly pg_dump of the OverFast postgres database.
 #
-# Both tables hold regenerable Blizzard content, so this is not disaster
-# recovery — losing them costs refetch time, not data. What it actually buys is
-# a fast recovery from the one failure mode the volume fix does not cover:
+# player_snapshots and hero_stats_snapshots are history Blizzard cannot hand
+# back; player_profiles and static_data only cost refetch time. This gives a
+# fast recovery from the one failure mode the volume fix does not cover:
 # somebody drops the volume (`docker compose down -v` is a single flag away) or
 # the filesystem corrupts it. Refilling 654 profiles and 576 static rows from
 # Blizzard happens lazily and behind the throttle, so a restore is minutes
 # instead of days of slow cold starts.
 #
-# Deliberately local-only. Shipping it off-box would guard against losing the
-# whole VPS, but at that point the API is being rebuilt from scratch anyway and
-# the cache is the least of it.
+# Local only: losing the whole server is covered by Hetzner's daily server
+# backups (`backups = true` in infra/server.tf).
 #
 # Install (as root on the VPS):
 #   0 4 * * * /opt/overfast-api/scripts/backup-postgres.sh >>/var/log/overfast-backup.log 2>&1
 #
-# Restore (verified end to end: both tables truncated, then restored intact):
+# Restore (verified end to end: tables truncated, then restored intact):
 #   docker compose -f /opt/overfast-api/docker-compose.yml exec -T postgres \
 #       sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
 #              --clean --if-exists --no-owner' \
@@ -31,11 +30,11 @@ set -euo pipefail
 COMPOSE_FILE="${COMPOSE_FILE:-/opt/overfast-api/docker-compose.yml}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/overfast}"
 KEEP_DAYS="${KEEP_DAYS:-7}"
-# Both cache tables must appear in the archive's table of contents. Checking the
+# These tables must appear in the archive's table of contents. Checking the
 # dump is *readable and complete* beats checking it is big: a byte-count floor
 # has to be guessed, and it rejects a legitimately small database — exactly the
 # state right after the volume loss this backup exists for.
-REQUIRED_TABLES="${REQUIRED_TABLES:-player_profiles static_data}"
+REQUIRED_TABLES="${REQUIRED_TABLES:-player_profiles static_data player_snapshots hero_stats_snapshots}"
 
 log() { echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] $*"; }
 

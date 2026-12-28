@@ -53,12 +53,19 @@ check_api() {
 }
 
 check_containers() {
-    # Check if all containers are healthy
-    UNHEALTHY=$(docker compose -f "$COMPOSE_FILE" ps 2>/dev/null | grep -c "unhealthy" || true)
+    # Every service must be running and not unhealthy. A crashed or restarting
+    # worker is not "unhealthy", and the API keeps answering without it.
+    # "starting" passes: it is a normal state during a deploy.
+    local running service
+    running=$(docker compose -f "$COMPOSE_FILE" ps --status running \
+        --format '{{.Service}} {{.Health}}' 2>/dev/null | grep -v " unhealthy$" || true)
 
-    if [ "$UNHEALTHY" -gt 0 ]; then
-        return 1
-    fi
+    for service in app worker scheduler postgres valkey nginx; do
+        if ! printf '%s\n' "$running" | grep -q "^$service "; then
+            log "Service '$service' is not running or unhealthy"
+            return 1
+        fi
+    done
     return 0
 }
 

@@ -14,12 +14,22 @@ CORES=$(nproc)
 THREADS=$((CORES > 1 ? CORES - 1 : 1))
 echo ">>> Detected $CORES cores, using $THREADS IO threads for Valkey"
 
+# Leave a quarter of the container limit free: --maxmemory counts the data only,
+# and client buffers, fragmentation and the RDB fork come on top. With both at
+# the same value a full cache got the container OOM-killed instead of evicting.
+MAXMEMORY=${VALKEY_MEMORY_LIMIT}
+CGROUP_LIMIT=$(cat /sys/fs/cgroup/memory.max 2>/dev/null)
+case "$CGROUP_LIMIT" in
+    ''|*[!0-9]*) ;;  # no limit, or cgroup v1
+    *) MAXMEMORY=$((CGROUP_LIMIT / 4 * 3)) ;;
+esac
+
 # Start valkey server by letting one CPU core available
 # volatile-lru: only evict keys with TTL set (protects permanent unknown-player:status keys)
 # RDB persistence: save snapshot if at least 1 key changed in the last hour
 valkey-server \
     --io-threads $THREADS \
-    --maxmemory ${VALKEY_MEMORY_LIMIT} \
+    --maxmemory $MAXMEMORY \
     --maxmemory-policy volatile-lru \
     --dir /data \
     --save "3600 1"

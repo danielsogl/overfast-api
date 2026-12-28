@@ -90,7 +90,7 @@ This section documents how to deploy OverFast API to a Hetzner Cloud VPS with Do
    RemainAfterExit=yes
    WorkingDirectory=/opt/overfast-api
    ExecStart=/usr/bin/docker compose up -d
-   ExecStop=/usr/bin/docker compose down
+   ExecStop=/usr/bin/docker compose stop
    TimeoutStartSec=0
 
    [Install]

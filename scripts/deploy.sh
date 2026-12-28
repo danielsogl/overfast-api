@@ -171,8 +171,9 @@ fi
 log "Restarting worker + scheduler..."
 docker compose up -d --no-deps --remove-orphans worker scheduler 2>&1 | tee -a "$LOG_FILE"
 
-# ── Step 6: Wait for app + scheduler to be healthy ───────────────────────────
+# ── Step 6: Wait for app + worker + scheduler to be healthy ───────────────────────────
 wait_healthy app 90
+wait_healthy worker 60
 wait_healthy scheduler 60
 
 # ── Step 7: Reconcile nginx ──────────────────────────────────────────────────
@@ -212,7 +213,7 @@ bash scripts/evict-rendered-cache.sh 2>&1 | tee -a "$LOG_FILE" \
 # ── Step 8: Final health assertion ───────────────────────────────────────────
 log "Verifying all containers are healthy..."
 sleep 5
-if docker compose ps | grep -E "unhealthy|Exit [^0]"; then
+if docker compose ps -a | grep -E "unhealthy|Restarting|Exited"; then
     log "ERROR: One or more containers are unhealthy after deploy!"
     docker compose ps 2>&1 | tee -a "$LOG_FILE"
     exit 1
