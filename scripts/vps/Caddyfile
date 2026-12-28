@@ -1,11 +1,21 @@
 # Installed at /etc/caddy/Caddyfile (Caddy from the apt repo, not Docker).
-# Copied from the host on 2026-11-07; apply changes there and here together.
+# Copied from the host on 2026-12-28; apply changes there and here together.
 #
 # log_skip /push/*: DELETE /push/subscriptions/{token} carries the device
 # token in the path, and the access log below keeps it for up to 7 days.
 # nginx (access_log off) and the app logger mask it on their side already.
+{
+	servers {
+		# Cloudflare edge ranges (cloudflare.com/ips-v4, ips-v6 as of 2026-12-17).
+		# Static on purpose: refresh by hand if Cloudflare publishes new ranges.
+		# Only these peers may set the client IP; anyone else is keyed on its own address.
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
 api.mercy-stats.app {
-    log_skip /push/*
+	log_skip /push/*
     encode zstd gzip
 
     header {
@@ -20,6 +30,10 @@ api.mercy-stats.app {
     }
 
     reverse_proxy localhost:8080 {
+        # Send nginx exactly one address: the resolved client IP (CF-Connecting-IP
+        # from a Cloudflare peer, else the TCP peer). nginx keys its rate limits on it.
+        header_up X-Forwarded-For {client_ip}
+
         # Smooth-over short backend gaps during deploys: keep retrying
         # the same upstream for up to 20s before surfacing an error.
         # Client sees added latency, not a 502.
