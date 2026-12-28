@@ -74,14 +74,14 @@ Both run in CI on every PR. Running the suite outside Docker needs `POSTGRES_PAS
 - **Postgres is not only cache.** `static_data` and `player_profiles` are regenerable Blizzard
   content, and `push_subscriptions` and `player_rank_alerts` repair themselves, but
   `player_snapshots` and `hero_stats_snapshots` are history Blizzard cannot hand back: a lost row
-  is gone. The volume must stay mounted at `/var/lib/postgresql` — `postgres:18` declares that
-  `VOLUME` and keeps PGDATA below it at `18/docker`, so a mount anywhere else leaves the cluster on
+  is gone. The volume must stay mounted at `/var/lib/postgresql` — the image declares that
+  `VOLUME` and keeps PGDATA below it at `19/docker`, so a mount anywhere else leaves the cluster on
   a throwaway anonymous volume.
 - **PGDATA is per major version.** A new postgres major starts on an empty cluster, so never bump it
-  without a migration; Dependabot ignores those bumps. The move to 18 is done: the data lives in the
-  `postgres-data` volume, and the old `pg-data` volume stays only as a rollback. As long as `pg-data`
-  exists, `scripts/check-pg-migration.sh` needs the migration marker in `postgres-data`, or `deploy.sh`
-  stops first.
+  without a migration; Dependabot ignores those bumps. `scripts/migrate-postgres-19.sh`
+  moves 18 (`postgres-data`) to 19 (`postgres19-data`); the old volume stays only as a rollback. As long
+  as it exists, `scripts/check-pg-migration.sh` needs the migration marker in `postgres19-data`, or
+  `deploy.sh` stops first. The `pg-data` volume on the VPS is the retired postgres 17 cluster.
 - **`/` is a health endpoint, and `/docs` is gone.** The container health checks and
   `scripts/vps/healthcheck.sh` expect a 200 on `/`. `/openapi.json` stays:
   `overwatch_app` generates its API client from it.

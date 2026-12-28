@@ -49,7 +49,7 @@ running_image_id() {
     docker inspect "$cid" --format '{{.Image}}' 2>/dev/null || true
 }
 
-# ── Step 0: Refuse to start postgres 18 on an unmigrated host ────────────────
+# ── Step 0: Refuse to start postgres 19 on an unmigrated host ────────────────
 # Runs first so that an abort leaves the running stack untouched and serving.
 log "Checking the postgres data migration..."
 bash scripts/check-pg-migration.sh 2>&1 | tee -a "$LOG_FILE"
@@ -171,7 +171,7 @@ fi
 log "Restarting worker + scheduler..."
 docker compose up -d --no-deps --remove-orphans worker scheduler 2>&1 | tee -a "$LOG_FILE"
 
-# ── Step 6: Wait for app + worker + scheduler to be healthy ───────────────────────────
+# ── Step 6: Wait for app + worker + scheduler to be healthy ──────────────────
 wait_healthy app 90
 wait_healthy worker 60
 wait_healthy scheduler 60
