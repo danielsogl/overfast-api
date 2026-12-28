@@ -81,7 +81,7 @@ Both run in CI on every PR. Running the suite outside Docker needs `POSTGRES_PAS
   without a migration; Dependabot ignores those bumps. `scripts/migrate-postgres-19.sh`
   moves 18 (`postgres-data`) to 19 (`postgres19-data`); the old volume stays only as a rollback. As long
   as it exists, `scripts/check-pg-migration.sh` needs the migration marker in `postgres19-data`, or
-  `deploy.sh` stops first. The `pg-data` volume on the VPS is the retired postgres 17 cluster.
+  `deploy.sh` stops first.
 - **`/` is a health endpoint, and `/docs` is gone.** The container health checks and
   `scripts/vps/healthcheck.sh` expect a 200 on `/`. `/openapi.json` stays:
   `overwatch_app` generates its API client from it.
