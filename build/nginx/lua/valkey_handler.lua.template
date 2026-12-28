@@ -19,6 +19,40 @@ local function release(valk)
     end
 end
 
+-- The app keys the cache on the sorted, re-encoded query string (see
+-- build_cache_key in app/api/helpers.py), so the raw one only matched clients
+-- that happened to send their parameters in that order and encoding. Encoding
+-- mirrors Python's urlencode: everything but [A-Za-z0-9_.~-] is escaped, a
+-- space becomes "+". The path stays raw on both sides.
+local function encode(value)
+    value = string.gsub(value, "[^%w_.~ -]", function(char)
+        return string.format("%%%02X", string.byte(char))
+    end)
+    return (string.gsub(value, " ", "+"))
+end
+
+local function canonical_uri(request_uri)
+    local path, query = string.match(request_uri, "^([^?]*)%?(.*)$")
+    if not path then return request_uri end
+
+    local params = {}
+    for pair in string.gmatch(query, "[^&]+") do
+        local key, value = string.match(pair, "^([^=]*)=?(.*)$")
+        -- unescape_uri also turns "+" into a space
+        params[#params + 1] = { ngx.unescape_uri(key), ngx.unescape_uri(value) }
+    end
+    if #params == 0 then return path end
+
+    table.sort(params, function(a, b)
+        if a[1] ~= b[1] then return a[1] < b[1] end
+        return a[2] < b[2]
+    end)
+    for i, param in ipairs(params) do
+        params[i] = encode(param[1]) .. "=" .. encode(param[2])
+    end
+    return path .. "?" .. table.concat(params, "&")
+end
+
 local function check_unknown_player(valk, uri)
     local player_id = string.match(uri, "^/players/([^/]+)")
     if not player_id then return false end
@@ -36,10 +70,6 @@ local function check_unknown_player(valk, uri)
     local check_count_bytes, ttl = res[1], res[2]
     if not check_count_bytes or check_count_bytes == ngx.null or ttl <= 0 then
         return false
-    end
-
-    if metric_unknown_player_rejections then
-        metric_unknown_player_rejections:inc(1)
     end
 
     ngx.status = ngx.HTTP_NOT_FOUND
@@ -71,7 +101,7 @@ local function handle_valkey_request()
         return ngx.exit(502)
     end
 
-    local cache_key = "api-cache:" .. ngx.var.request_uri
+    local cache_key = "api-cache:" .. canonical_uri(ngx.var.request_uri)
     valk:init_pipeline()
     valk:get(cache_key)
     valk:ttl(cache_key)

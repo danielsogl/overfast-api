@@ -63,7 +63,8 @@ fi
 export NGINX_MULTI_ACCEPT_VALUE
 
 # Build real_ip config from the comma-separated list of trusted proxy CIDRs.
-# Set TRUSTED_PROXY_CIDRS= (empty) in .env to disable: $remote_addr then stays
+# An empty value gets the default above. To trust no proxy, set an address that
+# never connects (TRUSTED_PROXY_CIDRS=127.0.0.2/32): $remote_addr then stays
 # the TCP peer and X-Forwarded-For is ignored, which is correct only when nginx
 # is exposed directly rather than behind the host's Caddy.
 if [ -n "$TRUSTED_PROXY_CIDRS" ]; then

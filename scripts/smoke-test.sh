@@ -241,6 +241,54 @@ DIRECT_COUNT=$(fetch "/heroes?role=damage" | jq 'length')
     || fail "redirect changed the result: $REDIRECTED_COUNT vs $DIRECT_COUNT heroes"
 echo "  $DIRECT_COUNT heroes, filter survives the redirect"
 
+# Built from the decoded path, this header carried the raw UTF-8 bytes of a
+# Chinese or Korean BattleTag, which is not a valid Location.
+CJK_PATH="/players/%E5%B0%8F%E6%98%8E-51234/summary"
+LOCATION=$(curl -sI "$BASE_URL$CJK_PATH/" \
+    | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }')
+[ "$LOCATION" = "$CJK_PATH" ] || fail "redirect changed the path encoding: $LOCATION"
+LOCATION=$(curl -sI --path-as-is "$BASE_URL//example.com/" \
+    | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }')
+case "$LOCATION" in
+    //*) fail "redirect leaves the site: $LOCATION" ;;
+esac
+
+# ── nginx finds what the app cached ──────────────────────────────────────────
+#
+# The app stores under the sorted, re-encoded query string. nginx used to look
+# up the raw one, so parameters in any other order or encoding never hit the
+# cache: every such request went to the app, and /heroes/stats on to Blizzard.
+# X-Cache-Status cannot show that (the app says "hit" too), the app log can.
+echo "=== Cache key does not depend on order or encoding ==="
+app_requests() {
+    docker compose logs --no-log-prefix app 2>/dev/null | grep -c "GET $1" || true
+}
+
+check_same_cache_entry() {
+    FIRST="$1"
+    SECOND="$2"
+    ROUTE="${FIRST%%\?*}?"
+
+    CODE=$(curl -s -o /dev/null -w "%{http_code}" "$BASE_URL$FIRST")
+    if [ "$CODE" != "200" ]; then
+        echo "  SKIPPED: $FIRST -> HTTP $CODE, nothing was cached"
+        return
+    fi
+    sleep 1  # container logs are not synchronous
+    BEFORE=$(app_requests "$ROUTE")
+    [ "$BEFORE" -gt 0 ] || fail "no app request logged for $ROUTE, the check proves nothing"
+    fetch "$SECOND" >/dev/null || fail "$SECOND not reachable"
+    sleep 1
+    AFTER=$(app_requests "$ROUTE")
+    [ "$BEFORE" = "$AFTER" ] || fail "nginx missed the cache for $SECOND"
+    echo "  $SECOND served from cache"
+}
+
+check_same_cache_entry "/heroes?role=damage&locale=zh-tw" "/heroes?locale=zh-tw&role=damage"
+check_same_cache_entry \
+    "/players?order_by=name:asc&name=%E5%B0%8F%E6%98%8E" \
+    "/players?name=%e5%b0%8f%e6%98%8e&order_by=name%3Aasc"
+
 # ── Non-GET methods survive nginx ────────────────────────────────────────────
 #
 # @fallback carried a bare `proxy_method GET` for years, which was harmless

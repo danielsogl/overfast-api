@@ -88,14 +88,21 @@ server {
   #   $args    were dropped entirely: /heroes/?role=damage redirected to /heroes,
   #            and the client silently received all heroes instead of an error.
   #
+  # Built from $request_uri, not from the location match: that one is decoded,
+  # and a CJK BattleTag then went into the header as raw UTF-8 bytes. Leading
+  # slashes are collapsed so "//host/" cannot become a redirect to that host.
+  #
   # A relative Location is resolved by the client against the origin it actually
   # used, which removes all three.
   # absolute_redirect off is what actually makes it relative: nginx otherwise
   # rebuilds a bare URI back into $scheme://$host + URI on its way out, which is
   # how the first two problems above would survive the rewrite.
-  location ~ (?<no_slash>.+)/$ {
+  location ~ ./$ {
     absolute_redirect off;
-    return 301 $no_slash$is_args$args;
+    if ($request_uri ~ "^/+(?<no_slash>[^?]*[^/?])/*(\?|$)") {
+      return 301 /$no_slash$is_args$args;
+    }
+    return 404;
   }
 
   # Push routes: own bucket, and no Valkey lookup — these are writes, so the
