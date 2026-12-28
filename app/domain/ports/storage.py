@@ -284,6 +284,10 @@ class StoragePort(Protocol):
         """
         ...
 
+    async def delete_unwatched_rank_alerts(self) -> int:
+        """Forget the last rank of players no device watches any more."""
+        ...
+
     async def delete_old_player_snapshots(self, max_age_seconds: int) -> int:
         """
         Delete snapshots taken longer than max_age_seconds ago.

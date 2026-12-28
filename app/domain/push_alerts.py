@@ -5,8 +5,8 @@ PC preferred over console -- and its local alert fires when that string
 changes. This mirrors that decision server-side so a pushed notification and a
 locally-composed one can never disagree about what "your rank" means.
 
-The comparison is between the two most recent snapshots, not between the ends
-of a window: a rank that moved and moved back is not news.
+The poller compares the newest snapshot with the rank its previous run saw; only
+a player it has never seen falls back to the two most recent snapshots.
 
 The hero half is simpler: a patch says which heroes changed, the snapshot
 series says which of those the player actually plays.
@@ -59,6 +59,12 @@ def highest_rank(competitive: dict) -> dict | None:
     if not ranks:
         return None
     return max(ranks, key=_rank_strength)
+
+
+def current_rank(snapshot: dict) -> str | None:
+    """The highest rank *snapshot* shows, formatted, or None when unranked."""
+    rank = highest_rank((snapshot.get("data") or {}).get("competitive") or {})
+    return format_rank(rank) if rank else None
 
 
 def rank_alert(snapshots: list[dict]) -> str | None:

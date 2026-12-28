@@ -1,15 +1,12 @@
 -- PostgreSQL schema for OverFast API persistent storage
 --
 -- CREATE TABLE IF NOT EXISTS with no migration tool is a deliberate choice, not
--- an oversight. Both tables hold nothing but regenerable Blizzard content:
--- static_data is scraped HTML and player_profiles is cached profiles, so the
--- migration for any breaking change is DROP TABLE plus a refetch. That costs
--- Blizzard round-trips behind the throttle and nothing else — there is no
--- user-owned data here to migrate, and no state that cannot be rebuilt.
+-- an oversight: this file runs on every boot, and changes are additive.
 --
--- Adding Alembic would buy a guarantee this schema does not need and leave a
--- versions/ directory to keep honest forever. Revisit only if a table ever
--- starts holding something Blizzard cannot hand back.
+-- static_data and player_profiles are regenerable Blizzard content, so there a
+-- breaking change may be DROP TABLE plus a refetch. player_snapshots and
+-- hero_stats_snapshots are not: Blizzard cannot hand that history back, so
+-- never drop or rewrite those two without a backup and a tested migration.
 
 DO $$
 BEGIN
@@ -233,6 +230,8 @@ ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS last_patch_alert TEXT;
 --
 -- Regenerable like everything else here. Losing it costs one repeated
 -- notification per watched player, not correctness.
+-- Since the poller compares with it, this is the rank the last poll *saw*,
+-- announced or not; an empty string means unranked.
 CREATE TABLE IF NOT EXISTS player_rank_alerts (
     player_id           TEXT        PRIMARY KEY,
     last_announced_rank TEXT        NOT NULL,

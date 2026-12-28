@@ -156,6 +156,9 @@ def _pick[T: tuple[str, ...]](messages: dict[str, T], locale: str) -> T:
     A device reporting a locale the app does not ship still gets a readable
     notification rather than none.
     """
+    # Hong Kong and Macao write Traditional Chinese too; bare "zh" is Simplified.
+    if locale.startswith(("zh-Hant", "zh-HK", "zh-MO")):
+        locale = "zh-TW"
     return (
         messages.get(locale)
         or messages.get(locale.split("-", maxsplit=1)[0])

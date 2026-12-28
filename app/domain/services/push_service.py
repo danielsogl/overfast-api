@@ -22,14 +22,22 @@ other two alerts use.
 
 from __future__ import annotations
 
+import random
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from app.config import settings
 from app.domain.ports.push_sender import PushMessage
-from app.domain.push_alerts import changed_heroes, hero_alert, rank_alert, weekly_recap
+from app.domain.push_alerts import (
+    changed_heroes,
+    current_rank,
+    hero_alert,
+    rank_alert,
+    weekly_recap,
+)
 from app.domain.push_messages import hero_alert_text, rank_alert_text, weekly_recap_text
+from app.domain.services.player_service import canonical_player_id
 from app.domain.utils.helpers import get_hero_name
 from app.infrastructure.logger import logger
 
@@ -42,6 +50,19 @@ if TYPE_CHECKING:
 
 # The two snapshots the rank comparison needs, and nothing more.
 _SNAPSHOTS_TO_COMPARE = 2
+
+# A rank move is only news while the snapshot that shows it is this fresh. An
+# older one (first poll of a player nobody watched before, a long worker
+# outage) is recorded silently instead of announced late.
+_RANK_MAX_AGE = timedelta(days=1)
+
+# Stored as the last rank of a player seen without one, so the rank they earn
+# next is recorded silently rather than compared with last season's.
+_UNRANKED = ""
+
+# Registrations carry unchecked ids, so the work list needs a ceiling: two
+# Blizzard requests per player have to fit between two four-hourly runs.
+_MAX_POLLED_PLAYERS = 1000
 
 # A patch older than this is never announced. One guard, three embarrassments:
 # the first run after a deploy blasting week-old news to every device, a run
@@ -111,12 +132,23 @@ class PushService:
             logger.debug("[push] No subscriptions, nothing to poll")
             return 0
 
+        if len(player_ids) > _MAX_POLLED_PLAYERS:
+            logger.warning(
+                "[push] {} watched players, polling a random {}",
+                len(player_ids),
+                _MAX_POLLED_PLAYERS,
+            )
+            # Random, so that no player is left out of every run.
+            player_ids = random.sample(player_ids, _MAX_POLLED_PLAYERS)
+
         logger.info("[push] Polling {} watched players", len(player_ids))
         sent = 0
         gone: list[str] = []
 
         for player_id in player_ids:
             try:
+                if await self.player_service.skip_unknown_player_poll(player_id):
+                    continue
                 messages = await self._messages_for(player_id)
             except Exception:  # noqa: BLE001
                 logger.exception("[push] Failed to check {}", player_id)
@@ -135,36 +167,43 @@ class PushService:
         """Refresh one player and compose an alert for each of its watchers."""
         await self.player_service.refresh_player_profile(player_id)
 
+        canonical_id = await canonical_player_id(self.storage, player_id)
         snapshots = await self.storage.get_player_snapshots(
-            player_id, limit=_SNAPSHOTS_TO_COMPARE
+            canonical_id, limit=_SNAPSHOTS_TO_COMPARE
         )
-        rank = rank_alert(snapshots)
-        if rank is None:
+        if not snapshots:
             return []
 
-        # The comparison above has no memory: it reads the two newest
-        # snapshots and nothing else. While those two stay the newest and
-        # differ, every run reaches the same conclusion — so a player who
-        # earns a rank and then stops playing produces no newer snapshot, the
-        # pair never moves, and the same notification goes out every four
-        # hours until they play again.
+        # Compared with the rank the previous poll saw, not with the previous
+        # snapshot: profile requests write snapshots too, so a move can sit
+        # between two older ones by the time this runs. Storing the rank rather
+        # than a "seen" flag keeps a move back to an earlier rank notifiable:
+        # Gold 3 -> Plat 1 -> Gold 3 is two announcements.
         #
-        # Announcing a rank only once closes that. Comparing the rank rather
-        # than storing a "seen" flag keeps a genuine move back to a previous
-        # rank notifiable: Gold 3 -> Plat 1 -> Gold 3 is two announcements,
-        # because the second Gold 3 differs from the Plat 1 in between.
-        if await self.storage.get_last_announced_rank(player_id) == rank:
-            logger.debug("[push] {} still at {}, already announced", player_id, rank)
-            return []
-
-        subscriptions = await self.storage.get_push_subscriptions_for_player(player_id)
-        if not subscriptions:
+        # Kept per registered id, not per player: with one shared entry the
+        # devices watching the BattleTag would use up the alert of those
+        # watching the Blizzard ID.
+        rank = current_rank(snapshots[0]) or _UNRANKED
+        last_rank = await self.storage.get_last_announced_rank(player_id)
+        if last_rank == rank:
             return []
 
         # Recorded before delivery, not after. A send that fails is retried by
         # nothing, so the alternative is a partial failure re-announcing to
         # everyone who did receive it on the next run.
         await self.storage.set_last_announced_rank(player_id, rank)
+
+        if last_rank is None:
+            # First poll of this player: only the snapshots can show a move.
+            moved = rank_alert(snapshots) is not None
+        else:
+            moved = _UNRANKED not in (rank, last_rank)
+        age = datetime.now(tz=UTC).timestamp() - snapshots[0]["taken_at"]
+        if not moved or age > _RANK_MAX_AGE.total_seconds():
+            return []
+
+        # Devices are looked up under the id they registered.
+        subscriptions = await self.storage.get_push_subscriptions_for_player(player_id)
 
         name = await self._display_name(player_id)
         messages = []
@@ -215,7 +254,7 @@ class PushService:
             for player_id in subscription["player_ids"]:
                 if player_id not in newest:
                     newest[player_id] = await self.storage.get_player_snapshots(
-                        player_id, limit=1
+                        await canonical_player_id(self.storage, player_id), limit=1
                     )
                 snapshots.extend(newest[player_id])
 
@@ -292,7 +331,7 @@ class PushService:
     ) -> PushMessage | None:
         """One device's recap message, or None when it is not due or is quiet."""
         local = now.astimezone(_resolve_timezone(subscription["timezone"]))
-        if local.weekday() != _RECAP_WEEKDAY or local.hour != _RECAP_HOUR:
+        if local.weekday() != _RECAP_WEEKDAY or local.hour < _RECAP_HOUR:
             return None
 
         local_date = local.date().isoformat()
@@ -306,7 +345,8 @@ class PushService:
         # snapshot in the window and nothing to compare it to.
         window_start = (now - _RECAP_WINDOW).timestamp()
         recent = await self.storage.get_player_snapshots(
-            player_id, limit=_RECAP_SNAPSHOT_LIMIT
+            await canonical_player_id(self.storage, player_id),
+            limit=_RECAP_SNAPSHOT_LIMIT,
         )
         week = [s for s in recent if s["taken_at"] >= window_start]
         baseline = next((s for s in recent if s["taken_at"] < window_start), None)
@@ -345,7 +385,9 @@ class PushService:
         Falls back to the id, which is a BattleTag in every case a user can
         subscribe to — unhelpful to nobody, and better than an empty sentence.
         """
-        profile = await self.storage.get_player_profile(player_id)
+        profile = await self.storage.get_player_profile(
+            await canonical_player_id(self.storage, player_id)
+        )
         if profile is None:
             return player_id
         return profile.get("name") or profile.get("battletag") or player_id
@@ -364,6 +406,8 @@ class PushService:
         an uninstall ever gives us — the push services never mention a device
         that is simply never sent to.
         """
-        return await self.storage.delete_old_push_subscriptions(
+        deleted = await self.storage.delete_old_push_subscriptions(
             settings.push_subscription_max_age_seconds
         )
+        await self.storage.delete_unwatched_rank_alerts()
+        return deleted

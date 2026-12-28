@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.domain.push_messages import rank_alert_text
 from app.domain.services.push_service import PushService
 
 if TYPE_CHECKING:
@@ -51,6 +52,7 @@ async def _seed(storage: FakeStorage, *snapshots: dict) -> None:
 
 def _service(storage: FakeStorage, sender: _Sender) -> tuple[PushService, AsyncMock]:
     player_service = AsyncMock()
+    player_service.skip_unknown_player_poll.return_value = False
     return PushService(storage, player_service, sender), player_service  # type: ignore[arg-type]
 
 
@@ -572,3 +574,159 @@ async def test_drops_the_devices_the_service_reported_gone_on_a_recap(
     await service.notify_weekly_recaps(now=_SUNDAY_1800_UTC)
 
     assert await storage_db.get_push_subscriptions() == []
+
+
+# ─── Regressions from the 2026-12-28 audit ────────────────────────────────────
+
+BLIZZARD_ID = "abc|def"
+# Players from China and Taiwan register non-ASCII BattleTags.
+CJK_TAG = "小明-51234"
+
+
+async def _link(storage: FakeStorage, battletag: str) -> None:
+    """Store the profile that maps *battletag* to ``BLIZZARD_ID``."""
+    await storage.set_player_profile(
+        BLIZZARD_ID,
+        "<html>",
+        battletag=battletag,
+        name=battletag.split("-", maxsplit=1)[0],
+    )
+
+
+async def _seed_as_blizzard_id(storage: FakeStorage, *snapshots: dict) -> None:
+    """Seed under the id production uses, not under the registered BattleTag."""
+    for snapshot in snapshots:
+        await storage.add_player_snapshot(
+            BLIZZARD_ID, snapshot["last_updated_blizzard"], snapshot["data"]
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("battletag", [PLAYER, CJK_TAG])
+async def test_battletag_subscriber_is_told_about_a_rank_move(
+    storage_db: FakeStorage, battletag: str
+):
+    await storage_db.upsert_push_subscription("tok-1", "ios", "zh", [battletag])
+    await _link(storage_db, battletag)
+    await _seed_as_blizzard_id(
+        storage_db, _snapshot("gold", 3, 1), _snapshot("gold", 2, 2)
+    )
+    sender = _Sender()
+    service, _ = _service(storage_db, sender)
+
+    assert await service.notify_rank_changes() == 1
+    assert sender.sent[0].player_id == battletag
+    assert sender.sent[0].body.startswith(battletag.split("-", maxsplit=1)[0])
+
+
+@pytest.mark.asyncio
+async def test_rank_move_between_two_polls_is_not_lost(storage_db: FakeStorage):
+    """Profile requests write snapshots too, so the move can be an older pair."""
+    await storage_db.upsert_push_subscription("tok-1", "ios", "en-US", [PLAYER])
+    await _seed(storage_db, _snapshot("gold", 3, 1))
+    sender = _Sender()
+    service, _ = _service(storage_db, sender)
+    assert await service.notify_rank_changes() == 0
+
+    await _seed(storage_db, _snapshot("gold", 2, 2), _snapshot("gold", 2, 3))
+
+    assert await service.notify_rank_changes() == 1
+    assert await service.notify_rank_changes() == 0
+
+
+@pytest.mark.asyncio
+async def test_first_rank_after_being_unranked_stays_silent(storage_db: FakeStorage):
+    await storage_db.upsert_push_subscription("tok-1", "ios", "en-US", [PLAYER])
+    sender = _Sender()
+    service, _ = _service(storage_db, sender)
+    unranked = {"competitive": {}, "heroes": {}}
+
+    await _seed(storage_db, _snapshot("gold", 3, 1))
+    await service.notify_rank_changes()
+    await storage_db.add_player_snapshot(PLAYER, 2, unranked)
+    await service.notify_rank_changes()
+    await _seed(storage_db, _snapshot("silver", 1, 3))
+    await service.notify_rank_changes()
+    assert sender.sent == []
+
+    await _seed(storage_db, _snapshot("gold", 5, 4))
+    assert await service.notify_rank_changes() == 1
+
+
+@pytest.mark.asyncio
+async def test_old_rank_move_is_recorded_silently(storage_db: FakeStorage):
+    await storage_db.upsert_push_subscription("tok-1", "ios", "en-US", [PLAYER])
+    await storage_db.set_last_announced_rank(PLAYER, "Gold 3")
+    await _seed(storage_db, _snapshot("gold", 2, 1))
+    for row in storage_db._snapshots[PLAYER].values():
+        row["taken_at"] -= 3 * 86400
+    sender = _Sender()
+    service, _ = _service(storage_db, sender)
+
+    assert await service.notify_rank_changes() == 0
+    assert await storage_db.get_last_announced_rank(PLAYER) == "Gold 2"
+
+
+@pytest.mark.asyncio
+async def test_long_unknown_player_is_not_polled(storage_db: FakeStorage):
+    await storage_db.upsert_push_subscription("tok-1", "ios", "zh", [CJK_TAG])
+    service, player_service = _service(storage_db, _Sender())
+    player_service.skip_unknown_player_poll.return_value = True
+
+    assert await service.notify_rank_changes() == 0
+    player_service.refresh_player_profile.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_poll_is_capped(storage_db: FakeStorage, monkeypatch: pytest.MonkeyPatch):
+    cap = 3
+    monkeypatch.setattr("app.domain.services.push_service._MAX_POLLED_PLAYERS", cap)
+    ids = [f"Fake-{i}" for i in range(10)]
+    await storage_db.upsert_push_subscription("tok-1", "ios", "en-US", ids)
+    service, player_service = _service(storage_db, _Sender())
+
+    await service.notify_rank_changes()
+
+    assert player_service.refresh_player_profile.await_count == cap
+
+
+@pytest.mark.asyncio
+async def test_both_spellings_of_a_player_get_their_alert(storage_db: FakeStorage):
+    await storage_db.upsert_push_subscription("tok-1", "ios", "zh", [CJK_TAG])
+    await storage_db.upsert_push_subscription("tok-2", "ios", "en-US", [BLIZZARD_ID])
+    await _link(storage_db, CJK_TAG)
+    await _seed_as_blizzard_id(
+        storage_db, _snapshot("gold", 3, 1), _snapshot("gold", 2, 2)
+    )
+    sender = _Sender()
+    service, _ = _service(storage_db, sender)
+
+    await service.notify_rank_changes()
+
+    assert {message.token for message in sender.sent} == {"tok-1", "tok-2"}
+
+
+@pytest.mark.asyncio
+async def test_rank_of_an_unwatched_player_is_forgotten(storage_db: FakeStorage):
+    await storage_db.upsert_push_subscription("tok-1", "ios", "zh", [CJK_TAG])
+    await storage_db.set_last_announced_rank(CJK_TAG, "Gold 3")
+    await storage_db.set_last_announced_rank(PLAYER, "Gold 3")
+
+    assert await storage_db.delete_unwatched_rank_alerts() == 1
+    assert await storage_db.get_last_announced_rank(CJK_TAG) == "Gold 3"
+    assert await storage_db.get_last_announced_rank(PLAYER) is None
+
+
+@pytest.mark.parametrize(
+    ("locale", "same_as"),
+    [
+        ("zh-CN", "zh"),
+        ("zh-Hans", "zh"),
+        ("zh-Hant", "zh-TW"),
+        ("zh-Hant-HK", "zh-TW"),
+        ("zh-HK", "zh-TW"),
+    ],
+)
+def test_chinese_script_follows_the_region(locale: str, same_as: str):
+    assert rank_alert_text(locale, "小明", "X") == rank_alert_text(same_as, "小明", "X")
+    assert rank_alert_text("zh", "a", "X") != rank_alert_text("zh-TW", "a", "X")

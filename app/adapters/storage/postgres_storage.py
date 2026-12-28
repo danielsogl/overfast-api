@@ -666,6 +666,23 @@ class PostgresStorage(metaclass=Singleton):
         )
         return deleted
 
+    async def delete_unwatched_rank_alerts(self) -> int:
+        """Forget the last rank of players no device watches any more.
+
+        Without this, someone who watches the player again months later would be
+        told about a move from that old rank. Returns the number of deleted rows.
+        """
+        async with self._pool.acquire() as conn:  # type: ignore[union-attr]
+            result = await conn.execute(
+                """DELETE FROM player_rank_alerts AS alert
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM push_subscriptions
+                       WHERE alert.player_id = ANY(player_ids)
+                          OR alert.player_id = recap_player_id
+                   )"""
+            )
+        return int(result.split()[-1])
+
     async def delete_old_player_snapshots(self, max_age_seconds: int) -> int:
         """Delete snapshots taken longer than max_age_seconds ago.
 
@@ -709,5 +726,5 @@ class PostgresStorage(metaclass=Singleton):
         async with self._pool.acquire() as conn:  # type: ignore[union-attr]
             await conn.execute(
                 "TRUNCATE static_data, player_profiles, player_snapshots, "
-                "hero_stats_snapshots, push_subscriptions"
+                "hero_stats_snapshots, push_subscriptions, player_rank_alerts"
             )

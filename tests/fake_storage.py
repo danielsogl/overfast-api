@@ -236,6 +236,13 @@ class FakeStorage:
             del self._profiles[pid]
         return len(to_delete)
 
+    async def delete_unwatched_rank_alerts(self) -> int:
+        watched = set(await self.get_push_subscribed_player_ids())
+        unwatched = self._rank_alerts.keys() - watched
+        for player_id in unwatched:
+            del self._rank_alerts[player_id]
+        return len(unwatched)
+
     async def delete_old_player_snapshots(self, max_age_seconds: int) -> int:
         cutoff = time.time() - max_age_seconds
         deleted = 0
@@ -347,5 +354,6 @@ class FakeStorage:
         self._profiles.clear()
         self._battletag_index.clear()
         self._snapshots.clear()
+        self._rank_alerts.clear()
         self._hero_stats.clear()
         self._push.clear()
