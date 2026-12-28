@@ -38,18 +38,56 @@ resource "hcloud_ssh_key" "deploy" {
   public_key = file("${path.module}/keys/deploy.pub")
 }
 
+# cloudflare.com/ips-v4 and ips-v6 as of 2026-12-28. trusted_proxies in scripts/vps/Caddyfile holds the same list:
+# change both together. A range missing here makes the API unreachable through that part of Cloudflare.
+locals {
+  cloudflare_ips = [
+    "173.245.48.0/20",
+    "103.21.244.0/22",
+    "103.22.200.0/22",
+    "103.31.4.0/22",
+    "141.101.64.0/18",
+    "108.162.192.0/18",
+    "190.93.240.0/20",
+    "188.114.96.0/20",
+    "197.234.240.0/22",
+    "198.41.128.0/17",
+    "162.158.0.0/15",
+    "104.16.0.0/13",
+    "104.24.0.0/14",
+    "172.64.0.0/13",
+    "131.0.72.0/22",
+    "2400:cb00::/32",
+    "2606:4700::/32",
+    "2803:f800::/32",
+    "2405:b500::/32",
+    "2405:8100::/32",
+    "2a06:98c0::/29",
+    "2c0f:f248::/32",
+  ]
+}
+
+# 80 and 443 only from Cloudflare, so its WAF and DDoS protection cannot be bypassed. Certificate renewal (HTTP-01)
+# also arrives through the proxy, on port 80.
+#
 # ufw on the host stays as the second layer. SSH open to the world: the GitHub-hosted deploy runners have no fixed
 # addresses; keys only (/etc/ssh/sshd_config.d/50-overfast-hardening.conf). ufw also opens 443/udp for HTTP/3,
 # which this firewall has never let through.
 resource "hcloud_firewall" "prod" {
   name = "firewall-1"
+  rule {
+    direction  = "in"
+    protocol   = "tcp"
+    port       = "22"
+    source_ips = ["0.0.0.0/0", "::/0"]
+  }
   dynamic "rule" {
-    for_each = ["22", "80", "443"]
+    for_each = ["80", "443"]
     content {
       direction  = "in"
       protocol   = "tcp"
       port       = rule.value
-      source_ips = ["0.0.0.0/0", "::/0"]
+      source_ips = local.cloudflare_ips
     }
   }
   rule {
