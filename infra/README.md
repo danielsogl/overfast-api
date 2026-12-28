@@ -4,7 +4,21 @@ OpenTofu configuration of the Hetzner Cloud server `overfast-api-prod` (fsn1): t
 firewall and the SSH keys registered in the project. Changes go through pull requests only:
 `.github/workflows/infra.yml` shows the plan on the PR and applies it on `main`. The app is deployed by
 `release.yaml`, the host software is set up by `scripts/vps/README.md`. DNS (`api.mercy-stats.app`) lives at
-Vercel and is not managed here.
+Cloudflare and is not managed here.
+
+## Cloudflare (zone `mercy-stats.app`, set by hand)
+
+The API record is proxied and the firewall lets only Cloudflare reach 80 and 443. Switching the record to "DNS only"
+therefore takes the API down unless the firewall is opened first.
+
+Two cache rules on `api.mercy-stats.app`; responses with status 400 and above are never cached:
+
+| Paths | Edge TTL |
+|---|---|
+| `/heroes`, `/heroes/{key}`, `/roles`, `/maps`, `/gamemodes` | 2 h, overriding the origin's 24 h |
+| `/heroes/stats`, `/heroes/stats/history`, `/patch-notes` | from the origin's `Cache-Control` |
+
+After a deploy that changes this data, purge the zone cache or wait for the TTL. `/players` and `/push` stay uncached.
 
 The server predates this config and was taken over with an `import` block. It is never recreated:
 `prevent_destroy` guards it, and `image`, `ssh_keys` and `user_data` are ignored because each of them forces a
