@@ -1,5 +1,6 @@
 """Hero domain service — heroes list, hero detail, hero stats"""
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -35,6 +36,8 @@ from app.domain.services.static_data_service import StaticDataService, StaticFet
 from app.infrastructure.logger import logger
 
 if TYPE_CHECKING:
+    from datetime import date
+
     from app.domain.enums import (
         HeroGamemode,
         MapKey,
@@ -63,6 +66,11 @@ HERO_STATS_SNAPSHOT_SLICES = tuple(
     for region in PlayerRegion
     for division in (None, *CompetitiveDivisionFilter)
 )
+
+# Passes over the slices that failed. Blizzard times out on a slice every few
+# days, and a 403 makes the throttle refuse everything for the penalty period,
+# so each further pass waits that period out first.
+_HERO_STATS_SNAPSHOT_PASSES = 3
 
 
 class HeroService(StaticDataService):
@@ -301,13 +309,36 @@ class HeroService(StaticDataService):
 
         Requests are sequential on purpose: they queue behind the same Blizzard
         throttle either way, and firing them all at once only makes the throttle
-        back off. A slice that fails is logged and skipped — a partial day is
-        worth more than no day, and nothing here may abort the other slices.
+        back off. A slice that fails is logged and tried again in the next pass;
+        nothing here may abort the other slices, because Blizzard cannot hand a
+        missed day back.
         """
         taken_on = datetime.now(tz=UTC).date()
-        recorded = 0
+        pending = list(HERO_STATS_SNAPSHOT_SLICES)
 
-        for platform, gamemode, region, division in HERO_STATS_SNAPSHOT_SLICES:
+        for attempt in range(_HERO_STATS_SNAPSHOT_PASSES):
+            if attempt:
+                await asyncio.sleep(settings.throttle_penalty_duration + 1)
+            pending = await self._record_hero_stats_slices(taken_on, pending)
+            if not pending:
+                break
+
+        recorded = len(HERO_STATS_SNAPSHOT_SLICES) - len(pending)
+        logger.info(
+            "[hero stats history] Recorded {}/{} slices for {}",
+            recorded,
+            len(HERO_STATS_SNAPSHOT_SLICES),
+            taken_on,
+        )
+        return recorded
+
+    async def _record_hero_stats_slices(
+        self, taken_on: date, slices: list[tuple]
+    ) -> list[tuple]:
+        """Record *slices* one by one and return the ones that failed."""
+        failed = []
+        for snapshot_slice in slices:
+            platform, gamemode, region, division = snapshot_slice
             division_str = "all" if division is None else str(division)
             try:
                 stats = await self._fetch_hero_stats(
@@ -328,17 +359,8 @@ class HeroService(StaticDataService):
                     division_str,
                     exc,
                 )
-                continue
-
-            recorded += 1
-
-        logger.info(
-            "[hero stats history] Recorded {}/{} slices for {}",
-            recorded,
-            len(HERO_STATS_SNAPSHOT_SLICES),
-            taken_on,
-        )
-        return recorded
+                failed.append(snapshot_slice)
+        return failed
 
     async def get_hero_stats_history(
         self,

@@ -304,7 +304,10 @@ async def notify_hero_changes(
 
     try:
         patch_notes, _, _ = await service.list_patch_notes(
-            Locale.ENGLISH_US, cache_key="/patch-notes", limit=1
+            # The key must name the limit: "/patch-notes" is the full public list.
+            Locale.ENGLISH_US,
+            cache_key="/patch-notes?limit=1",
+            limit=1,
         )
         if not patch_notes:
             logger.warning("[Worker] notify_hero_changes: no patch notes.")
@@ -346,7 +349,7 @@ async def snapshot_hero_stats(service: HeroServiceDep) -> None:
 
     05:00 rather than 03:00 so it never overlaps ``cleanup_stale_players``:
     both are cheap, but this one holds the Blizzard throttle for the length of
-    three sequential requests and there is no reason to run it beside a job
+    27 sequential requests and there is no reason to run it beside a job
     hammering the same database.
 
     Failures of individual regions are handled inside the service — this task

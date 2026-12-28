@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from app.config import settings
 from app.domain.enums import (
     CompetitiveDivisionFilter,
     PlayerGamemode,
@@ -38,6 +39,14 @@ def _make_hero_service(storage: Any = None) -> tuple[HeroService, Any]:
     return HeroService(cache, storage, blizzard_client, task_queue), storage
 
 
+@pytest.fixture(autouse=True)
+def retry_sleep(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """The pause between two passes is a full throttle penalty."""
+    sleep = AsyncMock()
+    monkeypatch.setattr("app.domain.services.hero_service.asyncio.sleep", sleep)
+    return sleep
+
+
 class TestCanonicalSlices:
     def test_one_unfiltered_and_one_per_division_slice_per_region(self):
         slices = HERO_STATS_SNAPSHOT_SLICES
@@ -52,6 +61,28 @@ class TestCanonicalSlices:
 
 
 class TestRecordHeroStatsSnapshots:
+    @pytest.mark.asyncio
+    async def test_a_blizzard_outage_does_not_cost_the_day(
+        self, retry_sleep: AsyncMock
+    ):
+        """A 403 refuses every slice for the penalty period, a timeout one."""
+        svc, storage = _make_hero_service()
+        slices = len(HERO_STATS_SNAPSHOT_SLICES)
+        fetch = AsyncMock(
+            side_effect=[RuntimeError("blocked")] * slices
+            + [RuntimeError("timeout")]
+            + [[_STATS_ROW]] * slices
+        )
+
+        with patch.object(HeroService, "_fetch_hero_stats", fetch):
+            recorded = await svc.record_hero_stats_snapshots()
+
+        assert recorded == slices
+        assert len(storage._hero_stats) == slices
+        assert [call.args[0] for call in retry_sleep.await_args_list] == [
+            settings.throttle_penalty_duration + 1
+        ] * 2
+
     @pytest.mark.asyncio
     async def test_records_one_row_per_region_and_division(self):
         svc, storage = _make_hero_service()
