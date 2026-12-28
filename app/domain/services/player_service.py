@@ -5,12 +5,15 @@ import re
 import time
 from collections import Counter, OrderedDict
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Never, cast
 from urllib.parse import quote
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable
+
+    from app.domain.ports import StoragePort
 
 from app.config import settings
 from app.domain.enums import HeroKeyCareerFilter, PlayerGamemode, PlayerPlatform
@@ -149,6 +152,24 @@ def clear_inflight_locks() -> None:
     _INFLIGHT_WAITERS.clear()
 
 
+# Not-found checks after which a watched player is polled once a day only.
+_UNKNOWN_CHECKS_BEFORE_DAILY_POLL = 5
+_DAILY_POLL_BEFORE_HOUR = 4
+
+
+async def canonical_player_id(storage: StoragePort, player_id: str) -> str:
+    """Resolve *player_id* to the id the snapshot series is keyed on.
+
+    A player can be requested as a BattleTag or as a Blizzard ID, and on the
+    storage fast path the BattleTag is never resolved — so without this both
+    spellings would grow their own half of the same history. The Blizzard ID
+    wins because it is the only stable one: a BattleTag can be changed.
+    """
+    if is_blizzard_id(player_id):
+        return player_id
+    return await storage.get_player_id_by_battletag(player_id) or player_id
+
+
 # Default lookback for /stats/diff: "what changed since yesterday" is the
 # question the endpoint exists to answer.
 _DEFAULT_DIFF_WINDOW = 86400
@@ -208,8 +229,8 @@ class PlayerService(BaseService):
         user's own account whenever it was private or past the cap.
         """
         # Pasted or autocompleted input: a trailing space or a literal "#"
-        # matched nobody.
-        name = name.strip().replace("#", "-")
+        # (full-width on Chinese and Japanese keyboards) matched nobody.
+        name = name.strip().replace("#", "-").replace("\uff03", "-")
         try:
             json_data = await fetch_player_search_json(self.blizzard_client, name)
             exact = (
@@ -398,6 +419,7 @@ class PlayerService(BaseService):
                 # this player reads it back instead of reparsing the HTML
                 # ``_get_player_html`` just persisted.
                 await self._write_back_parsed(effective_id, parsed)
+                await self._forget_unknown_player(player_id, effective_id)
             await self._evict_player_cache_keys(player_id)
         except Exception as exc:  # noqa: BLE001
             await self._handle_player_exceptions(exc, player_id, identity)
@@ -553,7 +575,9 @@ class PlayerService(BaseService):
         """
         is_stale, age = await self._warm_player_profile(player_id)
         snapshots = await self.storage.get_player_snapshots(
-            await self._canonical_player_id(player_id), since=since, limit=limit
+            await canonical_player_id(self.storage, player_id),
+            since=since,
+            limit=limit,
         )
 
         data = {"snapshots": snapshots}
@@ -572,7 +596,11 @@ class PlayerService(BaseService):
         cache_key: str,
         since: int | None = None,
     ) -> SwrResult[dict]:
-        """Compare the oldest snapshot at/after *since* against the newest.
+        """Compare the newest snapshot against the last one before *since*.
+
+        A snapshot is only written when the profile changed, so the first one
+        inside the window already holds that window's first games. Without an
+        older one, the oldest inside the window is the baseline.
 
         ``since`` defaults to 24 hours ago. A player with no history yet gets an
         empty diff rather than a 404 — "nothing recorded" is a state to render,
@@ -582,12 +610,16 @@ class PlayerService(BaseService):
         if since is None:
             since = int(time.time()) - _DEFAULT_DIFF_WINDOW
         snapshots = await self.storage.get_player_snapshots(
-            await self._canonical_player_id(player_id),
-            since=since,
+            await canonical_player_id(self.storage, player_id),
             limit=_DIFF_SNAPSHOT_LIMIT,
         )
+        window = [s for s in snapshots if s["taken_at"] >= since]
+        # Newest first, so the entry after the window is the baseline. An empty
+        # window stays empty: nothing changed since then.
+        if window:
+            window = snapshots[: len(window) + 1]
 
-        data = {"since": since, **diff_player_snapshots(snapshots)}
+        data = {"since": since, **diff_player_snapshots(window)}
         await self._update_api_cache(
             cache_key, data, settings.career_path_cache_timeout
         )
@@ -611,7 +643,7 @@ class PlayerService(BaseService):
         """
         is_stale, age = await self._warm_player_profile(player_id)
         snapshots = await self.storage.get_player_snapshots(
-            await self._canonical_player_id(player_id),
+            await canonical_player_id(self.storage, player_id),
             limit=_DIFF_SNAPSHOT_LIMIT,
         )
 
@@ -632,18 +664,6 @@ class PlayerService(BaseService):
             player_id, None, lambda _parsed: {}
         )
         return is_stale, age
-
-    async def _canonical_player_id(self, player_id: str) -> str:
-        """Resolve *player_id* to the id the snapshot series is keyed on.
-
-        A player can be requested as a BattleTag or as a Blizzard ID, and on the
-        storage fast path the BattleTag is never resolved — so without this both
-        spellings would grow their own half of the same history. The Blizzard ID
-        wins because it is the only stable one: a BattleTag can be changed.
-        """
-        if is_blizzard_id(player_id):
-            return player_id
-        return await self.storage.get_player_id_by_battletag(player_id) or player_id
 
     async def _store_snapshot(self, player_id: str, parsed: PlayerProfileData) -> None:
         """Record one point of the player's history, if it is a new version.
@@ -666,7 +686,7 @@ class PlayerService(BaseService):
                 return
 
             await self.storage.add_player_snapshot(
-                await self._canonical_player_id(player_id),
+                await canonical_player_id(self.storage, player_id),
                 int(last_updated),
                 snapshot,
             )
@@ -692,6 +712,7 @@ class PlayerService(BaseService):
         ``max_serve_age`` (default ``player_max_serve_age``), all Blizzard
         calls are skipped and the stored profile is used directly.
         """
+        revalidate = max_serve_age is not None
         if max_serve_age is None:
             max_serve_age = settings.player_max_serve_age
         identity = PlayerIdentity()
@@ -718,6 +739,7 @@ class PlayerService(BaseService):
                 # honestly in the Age header, and _check_player_staleness below
                 # enqueues the refresh that makes the next request current.
                 stored_at = profile["updated_at"]
+                effective_id = profile["player_id"]
                 logger.info(
                     "Serving stored profile for {} ({}s old) — no Blizzard call",
                     player_id,
@@ -733,6 +755,7 @@ class PlayerService(BaseService):
                     profile, age = await self._get_stored_profile(player_id)
                     if profile is not None and age <= max_serve_age:
                         stored_at = profile["updated_at"]
+                        effective_id = profile["player_id"]
                         logger.info(
                             "Profile for {} was fetched by a concurrent request "
                             "while waiting — skipping Blizzard",
@@ -740,6 +763,10 @@ class PlayerService(BaseService):
                         )
                         parsed = await self._parse_stored(profile)
                     else:
+                        # An explicit revalidation (max_serve_age set by the
+                        # caller) still asks Blizzard, as it does in nginx.
+                        if not revalidate:
+                            await self._raise_if_cooling_down(player_id)
                         identity = await self._resolve_player_identity(player_id)
                         effective_id = identity.blizzard_id or player_id
                         html = await self._get_player_html(effective_id, identity)
@@ -765,7 +792,7 @@ class PlayerService(BaseService):
             # Both branches above converge here, and the insert is keyed on the
             # profile version, so a storage hit re-records nothing while a fresh
             # fetch appends exactly one row.
-            await self._store_snapshot(player_id, parsed)
+            await self._store_snapshot(effective_id, parsed)
 
             data = data_factory(parsed)
 
@@ -1161,6 +1188,48 @@ class PlayerService(BaseService):
         except Exception as exc:  # noqa: BLE001
             logger.warning("Could not clear unknown status of {}: {}", player_ids, exc)
 
+    async def _raise_if_cooling_down(self, player_id: str) -> None:
+        """404 without asking Blizzard while a not-found cooldown is running.
+
+        nginx answers the single-player routes this way; ``/players/summaries``
+        carries its ids in the query string and only reaches this check.
+        """
+        if not settings.unknown_players_cache_enabled:
+            return
+        player_status = await self.cache.get_player_status(player_id)
+        retry_after = (player_status or {}).get("retry_after", 0)
+        if player_status and retry_after > 0:
+            raise ParserBlizzardError(
+                status_code=HTTPStatus.NOT_FOUND.value,
+                message=self._unknown_player_message(
+                    retry_after, player_status["check_count"]
+                ),
+            )
+
+    async def skip_unknown_player_poll(self, player_id: str) -> bool:
+        """Whether the four-hourly poll should leave this player out.
+
+        A player Blizzard keeps reporting as unknown (private, mainland China,
+        a made-up id) is polled in the first run of the UTC day only, which
+        still notices a profile that became public.
+        """
+        if datetime.now(tz=UTC).hour < _DAILY_POLL_BEFORE_HOUR:
+            return False
+        player_status = await self.cache.get_player_status(player_id)
+        return (
+            player_status is not None
+            and player_status["check_count"] >= _UNKNOWN_CHECKS_BEFORE_DAILY_POLL
+        )
+
+    @staticmethod
+    def _unknown_player_message(retry_after: int, check_count: int) -> dict:
+        return {
+            "error": "Player not found",
+            "retry_after": retry_after,
+            "next_check_at": int(time.time()) + retry_after,
+            "check_count": check_count,
+        }
+
     async def _mark_player_unknown(
         self,
         blizzard_id: str,
@@ -1175,18 +1244,12 @@ class PlayerService(BaseService):
         player_status = await self.cache.get_player_status(blizzard_id)
         check_count = player_status["check_count"] + 1 if player_status else 1
         retry_after = self._calculate_retry_after(check_count)
-        next_check_at = int(time.time()) + retry_after
 
         await self.cache.set_player_status(
             blizzard_id, check_count, retry_after, battletag=battletag
         )
 
-        exception.message = {
-            "error": "Player not found",
-            "retry_after": retry_after,
-            "next_check_at": next_check_at,
-            "check_count": check_count,
-        }
+        exception.message = self._unknown_player_message(retry_after, check_count)
 
         logger.info(
             "Marked player {} as unknown (check #{}, retry in {}s)",
@@ -1211,7 +1274,10 @@ class PlayerService(BaseService):
         player_summary = identity.player_summary
 
         if isinstance(error, ParserBlizzardError):
-            if error.status_code == HTTPStatus.NOT_FOUND.value:
+            # A dict message comes from _raise_if_cooling_down: already counted.
+            if error.status_code == HTTPStatus.NOT_FOUND.value and not isinstance(
+                error.message, dict
+            ):
                 await self._mark_player_unknown(
                     effective_id, error, battletag=battletag_input
                 )

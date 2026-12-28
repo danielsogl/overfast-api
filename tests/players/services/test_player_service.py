@@ -1619,6 +1619,36 @@ class TestGetPlayerStatsDiff:
         assert data["snapshots_compared"] == 2  # noqa: PLR2004
         assert data["totals"]["time_played"] > 0
 
+    @pytest.mark.asyncio
+    async def test_baseline_is_the_last_snapshot_before_the_window(self):
+        """Two older snapshots: the nearer one counts, and only that one."""
+        storage = FakeStorage()
+        await _seed_stored_profile(storage)
+        for age_days in (3, 2):
+            blizzard_ts = 1_700_000_000 - age_days
+            await storage.add_player_snapshot(_BLIZZARD_ID, blizzard_ts, {"heroes": {}})
+            row = storage._snapshots[_BLIZZARD_ID][blizzard_ts]
+            row["taken_at"] = int(time.time()) - age_days * 86400
+        nearest = row["taken_at"]
+        svc = _make_service(storage=storage)
+
+        data, _is_stale, _age = await svc.get_player_stats_diff(_BLIZZARD_ID, "key")
+
+        assert data["snapshots_compared"] == 2  # noqa: PLR2004
+        assert data["compared_from"] == nearest
+
+    @pytest.mark.asyncio
+    async def test_nothing_new_in_the_window_is_empty(self):
+        storage = FakeStorage()
+        await _seed_stored_profile(storage)
+        svc = _make_service(storage=storage)
+
+        data, _is_stale, _age = await svc.get_player_stats_diff(
+            _BLIZZARD_ID, "key", since=int(time.time()) + 3600
+        )
+
+        assert data["snapshots_compared"] == 0
+
 
 class TestGetPlayerSessions:
     @pytest.mark.asyncio
@@ -1964,6 +1994,7 @@ class TestUnknownBackoffResets:
     @pytest.mark.asyncio
     async def test_cold_fetch_clears_both_spellings(self):
         cache = AsyncMock()
+        cache.get_player_status.return_value = None
         svc = _make_service(cache=cache)
         with (
             patch(

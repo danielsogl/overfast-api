@@ -323,3 +323,27 @@ async def test_get_players_summaries_background_failure_is_not_raised():
     # logged warning during garbage collection, never a test failure — the
     # real assertion is that awaiting past this point doesn't raise/hang.
     await asyncio.wait_for(raised.wait(), timeout=2.0)
+
+
+def test_get_players_summaries_respects_the_not_found_cooldown(client: TestClient):
+    """nginx cannot check ids that travel in the query string, so the app has to."""
+    battletag = "小明-51234"
+    get = Mock(
+        return_value=Mock(
+            status_code=status.HTTP_200_OK,
+            text="<html><body></body></html>",
+            url="https://overwatch.blizzard.com/en-us/career/x%7Cy/",
+            json=list,
+        )
+    )
+    errors = []
+    calls = []
+    with patch("httpx2.AsyncClient.get", side_effect=get):
+        for _ in range(3):
+            response = client.get("/players/summaries", params={"ids": battletag})
+            errors.append(response.json()["results"][0]["error"])
+            calls.append(get.call_count)
+
+    assert calls[0] == calls[-1], "a cooling-down player still cost Blizzard requests"
+    assert [error["status_code"] for error in errors] == [404] * 3
+    assert [error["message"]["check_count"] for error in errors] == [1] * 3

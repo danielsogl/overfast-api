@@ -598,10 +598,10 @@ async def get_player_history(
     tags=[RouteTag.PLAYERS],
     summary="Get player progress over a period",
     description=(
-        "Compare the oldest recorded snapshot in the requested window against "
-        "the most recent one : rank movements, per-hero playtime and wins gained, "
+        "Compare the most recent recorded snapshot against the last one from before "
+        "the requested window (or the oldest inside it) : rank movements, per-hero playtime and wins gained, "
         "and the totals across heroes."
-        "<br />A player with fewer than two snapshots in the window gets "
+        "<br />A player with nothing recorded in the window, or nothing to compare it to, gets "
         "`snapshots_compared` below 2 and empty deltas — that is a normal "
         '"nothing recorded yet" state, not an error.'
         f"<br />**Cache TTL : {get_human_readable_duration(settings.career_path_cache_timeout)}.**"
