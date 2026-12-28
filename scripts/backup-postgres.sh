@@ -9,8 +9,8 @@
 # Blizzard happens lazily and behind the throttle, so a restore is minutes
 # instead of days of slow cold starts.
 #
-# Local only: losing the whole server is covered by Hetzner's daily server
-# backups (`backups = true` in infra/server.tf).
+# Local only, by choice: losing the whole server loses the dumps and with them
+# the history tables.
 #
 # Install (as root on the VPS):
 #   0 4 * * * /opt/overfast-api/scripts/backup-postgres.sh >>/var/log/overfast-backup.log 2>&1
