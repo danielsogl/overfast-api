@@ -25,8 +25,8 @@ dependencies = [
 [project.urls]
 Homepage = "https://overfast-api.tekrop.fr"
 Documentation = "https://overfast-api.tekrop.fr"
-Repository = "https://github.com/TeKrop/overfast-api"
-Issues = "https://github.com/TeKrop/overfast-api/issues"
+Repository = "https://github.com/danielsogl/overfast-api"
+Issues = "https://github.com/danielsogl/overfast-api/issues"
 
 
 

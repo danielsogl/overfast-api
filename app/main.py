@@ -103,12 +103,11 @@ app = FastAPI(
     lifespan=lifespan,
     contact={
         "name": 'Valentin "TeKrop" PORCHET',
-        "url": "https://github.com/TeKrop/overfast-api",
-        "email": "valentin.porchet@proton.me",
+        "url": "https://github.com/danielsogl/overfast-api",
     },
     license_info={
         "name": "MIT",
-        "url": "https://github.com/TeKrop/overfast-api/blob/main/LICENSE",
+        "url": "https://github.com/danielsogl/overfast-api/blob/main/LICENSE",
     },
     default_response_class=ASCIIJSONResponse,
 )

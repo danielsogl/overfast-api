@@ -108,12 +108,6 @@ class ValkeyCache(metaclass=Singleton):
         if keys:
             await self.valkey_server.delete(*keys)
 
-    @handle_valkey_error(default_return=False)
-    async def exists(self, key: str) -> bool:
-        """Check if key exists in cache"""
-        result = await self.valkey_server.exists(key)
-        return bool(result)
-
     # Application-specific cache methods
     @handle_valkey_error(default_return=None)
     async def update_api_cache(

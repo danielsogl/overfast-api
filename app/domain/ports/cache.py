@@ -7,7 +7,7 @@ class CachePort(Protocol):
     """
     Protocol for cache operations.
 
-    This protocol defines both low-level cache operations (get/set/delete/exists)
+    This protocol defines both low-level cache operations (get/set/delete)
     and high-level application-specific methods for API cache management and
     unknown player tracking.
 
@@ -31,10 +31,6 @@ class CachePort(Protocol):
 
     async def delete(self, *keys: str) -> None:
         """Delete one or more keys from cache in a single round-trip."""
-        ...
-
-    async def exists(self, key: str) -> bool:
-        """Check if key exists in cache"""
         ...
 
     # Application-specific cache methods
