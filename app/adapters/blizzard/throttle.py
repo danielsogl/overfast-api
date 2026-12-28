@@ -92,9 +92,7 @@ class BlizzardThrottle(metaclass=Singleton):
         Raises:
             RateLimitedError: if the penalty period is still active.
         """
-        remaining = await self.is_rate_limited()
-        if remaining > 0:
-            raise RateLimitedError(retry_after=remaining)
+        await self._raise_if_rate_limited()
 
         # Held across the whole read-sleep-write so that N concurrent callers
         # pace one after another rather than all waking at the same instant.
@@ -109,7 +107,15 @@ class BlizzardThrottle(metaclass=Singleton):
                     )
                     await asyncio.sleep(wait)
 
+            # Again after the queue and the sleep: a request ahead of this one
+            # may have earned a 403 in the meantime.
+            await self._raise_if_rate_limited()
             await self._cache.set(_LAST_REQUEST_KEY, str(time.time()).encode())
+
+    async def _raise_if_rate_limited(self) -> None:
+        remaining = await self.is_rate_limited()
+        if remaining > 0:
+            raise RateLimitedError(retry_after=remaining)
 
     async def adjust_delay(self, status_code: int) -> None:
         """Update the throttle delay based on the observed response.

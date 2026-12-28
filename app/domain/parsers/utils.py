@@ -14,6 +14,9 @@ if TYPE_CHECKING:
 
 _HTTP_504 = 504
 
+# Blizzard answers errors with a whole HTML page; the start is enough to log.
+_ERROR_BODY_MAX_LENGTH = 200
+
 
 def build_blizzard_url(path: str, segment: str) -> str:
     """Build a Blizzard request URL, percent-quoting a user-supplied segment.
@@ -42,13 +45,13 @@ def validate_response_status(
         logger.error(
             "Received an error from Blizzard. HTTP {} : {}",
             response.status_code,
-            response.text,
+            response.text[:_ERROR_BODY_MAX_LENGTH],
         )
         raise ParserBlizzardError(
             status_code=_HTTP_504,
             message=(
                 f"Couldn't get Blizzard page (HTTP {response.status_code} error)"
-                f" : {response.text}"
+                f" : {response.text[:_ERROR_BODY_MAX_LENGTH]}"
             ),
         )
 

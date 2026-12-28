@@ -121,8 +121,8 @@ def test_get_player_career_blizzard_remote_protocol_error(client: TestClient):
     assert response.status_code == status.HTTP_504_GATEWAY_TIMEOUT
     assert response.json() == {
         "error": (
-            "Couldn't get Blizzard page (HTTP 0 error) : Blizzard closed the "
-            "connection, no data could be retrieved"
+            "Couldn't get Blizzard page (HTTP 0 error) : Connection to "
+            "Blizzard failed, no data could be retrieved"
         ),
     }
 

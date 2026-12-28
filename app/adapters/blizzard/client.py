@@ -26,9 +26,8 @@ class BlizzardClient(metaclass=Singleton):
             headers={
                 "User-Agent": (
                     f"OverFastAPI v{settings.app_version} - "
-                    "https://github.com/TeKrop/overfast-api"
+                    "https://github.com/danielsogl/overfast-api"
                 ),
-                "From": "valentin.porchet@proton.me",
             },
             http2=True,
             timeout=10,
@@ -90,10 +89,10 @@ class BlizzardClient(metaclass=Singleton):
                 status_code=0,
                 error="Blizzard took more than 10 seconds to respond, resulting in a timeout",
             ) from error
-        except httpx2.RemoteProtocolError as error:
+        except httpx2.TransportError as error:
             raise self._blizzard_response_error(
                 status_code=0,
-                error="Blizzard closed the connection, no data could be retrieved",
+                error="Connection to Blizzard failed, no data could be retrieved",
             ) from error
 
     async def close(self) -> None:
