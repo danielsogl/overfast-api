@@ -1,3 +1,4 @@
+import asyncio
 import inspect
 import json
 import time
@@ -31,6 +32,14 @@ class StaticFetchConfig:
     entity_type: str
     parser: Callable[[Any], Any] | None = field(default=None)
     result_filter: Callable[[Any], Any] | None = field(default=None)
+
+
+# One running source fetch per storage key, shared by every concurrent caller:
+# after a deploy that changes DATA_VERSION, an app cold start asks for the same
+# heroes many times over, and each miss used to cost its own Blizzard requests.
+# A shared task rather than a lock, so a failure is shared too instead of being
+# retried by each waiter in turn.
+_INFLIGHT_FETCHES: dict[str, asyncio.Task[Any]] = {}
 
 
 class StaticDataService(BaseService):
@@ -236,7 +245,29 @@ class StaticDataService(BaseService):
         return result_filter(data) if result_filter is not None else data
 
     async def _fetch_and_store(self, config: StaticFetchConfig) -> Any:
-        """Fetch from source, persist raw source to persistent storage, update Valkey, return filtered data."""
+        """Fetch from source (shared), update Valkey, return filtered data."""
+        task = _INFLIGHT_FETCHES.get(config.storage_key)
+        if task is None:
+            task = asyncio.ensure_future(self._fetch_source(config))
+            _INFLIGHT_FETCHES[config.storage_key] = task
+            task.add_done_callback(
+                lambda _: _INFLIGHT_FETCHES.pop(config.storage_key, None)
+            )
+        # shield: a caller that gets cancelled must not take the others down.
+        data = await asyncio.shield(task)
+
+        filtered = self._apply_filter(data, config.result_filter)
+        await self._update_api_cache(
+            config.cache_key,
+            filtered,
+            config.cache_ttl,
+            staleness_threshold=config.staleness_threshold,
+        )
+
+        return filtered
+
+    async def _fetch_source(self, config: StaticFetchConfig) -> Any:
+        """Fetch and parse the source, persist it, return the unfiltered data."""
         if inspect.iscoroutinefunction(config.fetcher):
             raw = await config.fetcher()
         else:
@@ -261,16 +292,7 @@ class StaticDataService(BaseService):
             config.entity_type,
             parsed=data if config.parser is not None else None,
         )
-
-        filtered = self._apply_filter(data, config.result_filter)
-        await self._update_api_cache(
-            config.cache_key,
-            filtered,
-            config.cache_ttl,
-            staleness_threshold=config.staleness_threshold,
-        )
-
-        return filtered
+        return data
 
     async def _cold_fetch(self, config: StaticFetchConfig) -> SwrResult[Any]:
         """Fetch from source on cold start, persist to storage and Valkey."""

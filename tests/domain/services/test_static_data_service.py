@@ -1,5 +1,6 @@
 """Tests for StaticDataService — get_or_fetch, _parse_stored, _store_in_storage"""
 
+import asyncio
 import time
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
@@ -382,3 +383,47 @@ class TestParsedWriteThrough:
         fetcher.assert_called_once()
         assert data == fresh
         cast("Any", svc.storage).set_static_data_parsed.assert_not_awaited()
+
+
+class TestSharedFetch:
+    """Concurrent misses for one storage key cost one source fetch."""
+
+    @pytest.mark.asyncio
+    async def test_concurrent_misses_share_one_fetch_and_keep_their_filter(self):
+        svc = _make_service()
+        cast("Any", svc.storage).get_static_data.return_value = None
+        calls = 0
+
+        async def fetch() -> list[int]:
+            nonlocal calls
+            calls += 1
+            await asyncio.sleep(0.01)
+            return [1, 2, 3]
+
+        results = await asyncio.gather(
+            svc.get_or_fetch(_make_config(fetcher=fetch)),
+            svc.get_or_fetch(
+                _make_config(fetcher=fetch, result_filter=lambda data: data[:1])
+            ),
+        )
+
+        assert calls == 1
+        assert [result.data for result in results] == [[1, 2, 3], [1]]
+
+    @pytest.mark.asyncio
+    async def test_failure_is_shared_and_not_remembered(self):
+        svc = _make_service()
+        cast("Any", svc.storage).get_static_data.return_value = None
+        fetch = AsyncMock(side_effect=[RuntimeError("down"), [1]])
+
+        async def fetcher() -> list[int]:
+            await asyncio.sleep(0)
+            return await fetch()
+
+        config = _make_config(fetcher=fetcher)
+        results = await asyncio.gather(
+            *(svc.get_or_fetch(config) for _ in range(3)), return_exceptions=True
+        )
+
+        assert all(isinstance(result, RuntimeError) for result in results)
+        assert (await svc.get_or_fetch(config)).data == [1]
