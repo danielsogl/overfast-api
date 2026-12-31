@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.30.2 (2026-12-31)
+
+### Bug Fixes
+
+- **push**: Retry failed player checks at the end of the run
+  ([#105](https://github.com/danielsogl/overfast-api/pull/105),
+  [`ea9109d`](https://github.com/danielsogl/overfast-api/commit/ea9109d23b22c77dae8394fd1d378d1d9d4588f8))
+
+
 ## v4.30.1 (2026-12-31)
 
 ### Bug Fixes
