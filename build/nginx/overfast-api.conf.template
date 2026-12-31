@@ -116,7 +116,7 @@ server {
     # never fired here (0 events against 430 limit_req events over 72h), so a
     # second zone would be untested config for no measured benefit.
     limit_conn ofconn ${MAX_CONNECTIONS_PER_IP};
-    # Burst is generous against a 5r/s drip on purpose. A device legitimately
+    # Burst is generous against a 1r/s drip on purpose. A device legitimately
     # calls this about three times a day, so it costs nothing here, and it is
     # what absorbs a whole CGNAT block registering at once.
     limit_req zone=ofpush burst=20 nodelay;

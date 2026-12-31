@@ -101,7 +101,7 @@ wait_healthy valkey 60
 # Strategy: scale 'app' to 2 first so a new container starts alongside the
 # old one and nginx's upstream pool sees both. Once the new container is
 # healthy, stop the old one. nginx re-resolves the 'app' DNS via its
-# `resolver` directive (valid=5s) so requests fail over to the new IP
+# `resolver` directive (valid=1s) so requests fail over to the new IP
 # without a config reload.
 #
 # worker + scheduler don't carry user requests, so we restart them in place.
@@ -149,7 +149,7 @@ if [ "$OLD_RUNNING" = "true" ]; then
             exit 1
         fi
 
-        # Give nginx a moment to refresh DNS (resolver valid=5s) so live
+        # Give nginx a moment to refresh DNS (resolver valid=1s) so live
         # traffic actually starts hitting the new IP before we drop the old.
         sleep 6
 
@@ -167,7 +167,7 @@ fi
 
 # Worker + scheduler in-place restart (acceptable: tasks queue in broker).
 # --remove-orphans: clean up containers from services no longer in the
-# active compose set (e.g. reverse-proxy behind a profile we don't activate).
+# active compose set.
 log "Restarting worker + scheduler..."
 docker compose up -d --no-deps --remove-orphans worker scheduler 2>&1 | tee -a "$LOG_FILE"
 

@@ -66,7 +66,7 @@ from app.infrastructure.logger import logger
 # takes it straight from storage and never calls into this cache at all.
 #
 # What is left for this cache to do: a stored row can still need a *reparse* —
-# missing ``parsed``, or a ``data_version`` behind ``PARSER_VERSION`` after a
+# missing ``parsed``, or a ``data_version`` behind ``DATA_VERSION`` after a
 # parser change — and ``_parse_stored`` writes the result back so it happens at
 # most once per row. This cache only guards that narrow reparse path: repeated
 # hits on the same stale row within one process (concurrent requests racing
@@ -78,7 +78,7 @@ from app.infrastructure.logger import logger
 # changes take effect immediately — the same property ``_serve_from_storage``
 # relies on for static data.
 #
-# ponytail: process-local OrderedDict, not Valkey. There is one app process and
+# Process-local OrderedDict, not Valkey. There is one app process and
 # no `await` in the lookup, so it needs no lock. Move it to Valkey only if the
 # app is ever scaled past one process AND the hit rate proves worth a round-trip.
 _PARSED_PROFILE_CACHE: OrderedDict[tuple[str, int], PlayerProfileData] = OrderedDict()
@@ -774,7 +774,7 @@ class PlayerService(BaseService):
                         identity = await self._resolve_player_identity(player_id)
                         effective_id = identity.blizzard_id or player_id
                         html = await self._get_player_html(effective_id, identity)
-                        # ponytail: not memoised — a cold fetch parses once
+                        # Not memoised — a cold fetch parses once
                         # anyway, and the next endpoint reads the profile back
                         # from storage with the authoritative ``updated_at``.
                         parsed = parse_player_profile_html(
@@ -825,7 +825,7 @@ class PlayerService(BaseService):
         """Use the row's stored parse when current, else parse once and write it back.
 
         A storage hit whose ``parsed`` payload is already stamped with the
-        current ``PARSER_VERSION`` needs no CPU at all — the JSONB round-trip
+        current ``DATA_VERSION`` needs no CPU at all — the JSONB round-trip
         already did the work. Anything else (a row written before the
         ``parsed`` column existed, or one stamped by an older parser version)
         is parsed here exactly once and persisted, so the *next* read for this

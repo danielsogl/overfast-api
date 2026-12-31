@@ -125,7 +125,6 @@ class BlizzardThrottle(metaclass=Singleton):
         * **other non-200**: reset streak only (not a rate-limit signal).
 
         Args:
-            latency: Kept for interface compatibility; not used in this implementation.
             status_code: HTTP status code of the Blizzard response.
         """
         if status_code == HTTPStatus.FORBIDDEN:

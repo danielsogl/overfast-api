@@ -322,10 +322,8 @@ class Settings(BaseSettings):
     # BACKGROUND WORKER
     ############
 
-    # Maximum number of concurrent worker jobs
-    worker_max_concurrent_jobs: int = 10
-
-    # Job timeout in seconds
+    # Seconds an enqueued refresh blocks a second one for the same entity. The
+    # worker releases it earlier, when the job ends; no job is ever stopped by it.
     worker_job_timeout: int = 300
 
     ############

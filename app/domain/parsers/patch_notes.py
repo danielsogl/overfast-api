@@ -155,7 +155,7 @@ def _parse_map_entry(
     """Parse one ``.PatchNotesMapUpdate`` block.
 
     A map update is a named area plus a before/after image slider, and nothing
-    else — there is no text to extract. ponytail: the screenshots are dropped;
+    else — there is no text to extract. The screenshots are dropped;
     add them when a client actually wants to render the slider.
     """
     return {

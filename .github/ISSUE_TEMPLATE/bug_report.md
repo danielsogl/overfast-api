@@ -3,7 +3,7 @@ name: Bug report
 about: Report an issue or a bug you encountered with the API
 title: ''
 labels: bug
-assignees: TeKrop
+assignees: danielsogl
 
 ---
 

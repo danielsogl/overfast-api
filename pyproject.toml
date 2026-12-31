@@ -23,18 +23,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://overfast-api.tekrop.fr"
-Documentation = "https://overfast-api.tekrop.fr"
+Homepage = "https://api.mercy-stats.app"
+Documentation = "https://api.mercy-stats.app/openapi.json"
 Repository = "https://github.com/danielsogl/overfast-api"
 Issues = "https://github.com/danielsogl/overfast-api/issues"
-
-
-
-
-
-
-
-
 
 [dependency-groups]
 dev = [
@@ -186,7 +178,7 @@ allowed-confusables = ["（", "）", "："]
 "app/domain/services/**" = ["TC001"]  # Locale/enums used in runtime method annotations
 "app/api/**" = ["TID251"]           # API layer owns FastAPI
 "app/adapters/**" = ["TID251"]      # BlizzardClient raises HTTPException for transport errors
-"app/infrastructure/**" = ["TID251"]  # Shared HTTPException helpers (Discord alerts, etc.)
+"app/infrastructure/**" = ["TID251"]  # Shared HTTPException helper
 "app/main.py" = ["TID251"]          # App assembly
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]

@@ -12,7 +12,7 @@ from pathlib import Path
 # bump means stored rows keep serving the old output until their own staleness
 # threshold expires, which is the same failure the pre-parse design had.
 #
-# ponytail: one global int, so a change to any parser re-parses everything once.
+# One global int, so a change to any parser re-parses everything once.
 # Split it into a per-category mapping only if that single re-parse pass ever
 # shows up as a real cost — at this data volume it is a handful of parses.
 PARSER_VERSION = 3
@@ -23,7 +23,7 @@ PARSER_VERSION = 3
 # the old values for up to their 24h staleness threshold, and a row written by
 # the old image during a rolling deploy was fresh and wrong for a whole day.
 #
-# ponytail: crc32 squeezed into data_version's SMALLINT range, 1 in 32767
+# crc32 squeezed into data_version's SMALLINT range, 1 in 32767
 # chance that a change keeps the old stamp. That costs no more than today's
 # behaviour (stale until the threshold), and keeps the column and its tables
 # as they are: widening it would rewrite player_profiles under an exclusive

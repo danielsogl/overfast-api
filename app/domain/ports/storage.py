@@ -40,7 +40,7 @@ class StoragePort(Protocol):
         ``parsed`` is ``None`` for a row written before the parsed column
         existed, or by a caller that had nothing to store; a reader that finds
         ``None`` — or a ``data_version`` other than
-        ``app.domain.parsers.PARSER_VERSION`` — must parse ``data`` itself and
+        ``app.domain.parsers.DATA_VERSION`` — must parse ``data`` itself and
         write the result back with ``set_static_data_parsed``.
         """
         ...

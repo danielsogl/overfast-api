@@ -12,7 +12,7 @@ OverFast API is a FastAPI-based Overwatch data API that scrapes Blizzard pages t
 
 ## Build, run, and test commands
 
-All commands use `just` (or `make` as an alternative). Linting/type-checking run locally via `uv`; tests run inside Docker.
+All commands use `just`. Linting/type-checking run locally via `uv`; tests run inside Docker.
 
 ```bash
 just build                                                       # Build Docker images (required first)
@@ -53,7 +53,7 @@ app/
 ├── config.py                      # Pydantic BaseSettings (settings singleton)
 ├── domain/
 │   ├── enums.py                   # All domain enums; HeroKey/MapKey built dynamically from CSV
-│       ├── exceptions.py              # Domain exceptions (ParserParsingError, ParserInternalError, RateLimitedError, …)
+│   ├── exceptions.py              # Domain exceptions (ParserParsingError, ParserInternalError, RateLimitedError, …)
 │   ├── models/player.py           # PlayerIdentity, PlayerRequest dataclasses
 │   ├── parsers/                   # HTML parsers (stateless functions, selectolax)
 │   ├── ports/                     # typing.Protocol interfaces (structural typing)
@@ -75,7 +75,7 @@ app/
 ├── api/
 │   ├── dependencies.py            # FastAPI Depends() providers + type aliases
 │   ├── exception_handlers.py
-│       ├── helpers.py                 # SWR headers and response helpers (routes_responses, apply_swr_headers, …)
+│   ├── helpers.py                 # SWR headers and response helpers (routes_responses, apply_swr_headers, …)
 │   ├── lifespan.py
 │   ├── responses.py               # ASCIIJSONResponse (default response class)
 │   ├── models/                    # Pydantic response models
@@ -186,7 +186,7 @@ remove coupling that costs nothing here.
 ## Testing
 
 - pytest with `fakeredis.FakeAsyncRedis` in-memory Valkey and a `FakeStorage` in-memory DB.
-- `tests/conftest.py` autouse fixture: clears storage, calls `Singleton.clear_all()`, patches Valkey, overrides `get_storage` DI, disables the profiler, and zeroes the
+- `tests/conftest.py` autouse fixture: clears storage, calls `Singleton.clear_all()`, patches Valkey, overrides `get_storage` DI, and zeroes the
   Blizzard throttle delay.
 - Test structure mirrors `app/` DDD layout (`tests/domain/`, `tests/adapters/`, etc.).
 - HTML/JSON fixtures for parser tests: `tests/fixtures/`.

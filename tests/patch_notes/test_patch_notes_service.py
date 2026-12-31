@@ -10,10 +10,10 @@ from app.domain.services.patch_notes_service import PatchNotesService
 
 
 def _make_patch_notes_service(storage: AsyncMock | None = None) -> PatchNotesService:
-    cache = AsyncMock()
-    blizzard_client = AsyncMock()
-    task_queue = AsyncMock()
-    return PatchNotesService(cache, storage or AsyncMock(), blizzard_client, task_queue)
+    if storage is None:
+        storage = AsyncMock()
+        storage.get_static_data.return_value = None
+    return PatchNotesService(AsyncMock(), storage, AsyncMock(), AsyncMock())
 
 
 class TestPatchNotesServiceConfig:

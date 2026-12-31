@@ -35,11 +35,6 @@ start:
     @echo "Launching OverFastAPI in dev mode with autoreload..."
     {{ docker_run_served }} uv run fastapi dev app/main.py --host 0.0.0.0
 
-# run OverFastAPI application (testing mode)
-start_testing:
-    @echo "Launching OverFastAPI in testing mode with reverse proxy..."
-    {{ docker_compose }} --profile testing up -d
-
 # run type checker
 check checker_args="":
     @echo {{ if checker_args != "" { "Running type checker on " + checker_args + "..." } else { "Running type checker..." } }}

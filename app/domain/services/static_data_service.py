@@ -126,7 +126,7 @@ class StaticDataService(BaseService):
         """Serve data from a persistent storage hit, triggering a background refresh if stale.
 
         For Blizzard HTML sources, the stored ``parsed`` payload is used directly
-        when it is stamped with the current ``PARSER_VERSION`` — no re-parse.
+        when it is stamped with the current ``DATA_VERSION`` — no re-parse.
         Otherwise (missing, or written by an older parser) the raw source is
         parsed once here and the result is written back, so a parser code
         change takes effect on the very next request without paying the parse
@@ -206,7 +206,7 @@ class StaticDataService(BaseService):
         docstring).
 
         HTML/JSON sources use ``stored["parsed"]`` as-is when present and its
-        ``data_version`` matches the current ``PARSER_VERSION``. Otherwise the
+        ``data_version`` matches the current ``DATA_VERSION``. Otherwise the
         raw source is parsed once and the result is written back so the next
         hit skips the parse too.
         """
@@ -312,7 +312,7 @@ class StaticDataService(BaseService):
         """Persist raw source string + its parsed form to the ``static_data`` table.
 
         ``raw`` is zstd-compressed BYTEA; ``parsed`` (JSONB) is stamped with the
-        current ``PARSER_VERSION`` so a later storage hit can skip re-parsing.
+        current ``DATA_VERSION`` so a later storage hit can skip re-parsing.
         """
         try:
             await self.storage.set_static_data(

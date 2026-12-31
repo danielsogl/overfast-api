@@ -79,7 +79,7 @@ if ! TOC=$(docker compose -f "$COMPOSE_FILE" exec -T postgres \
 fi
 
 for TABLE in $REQUIRED_TABLES; do
-    if ! printf '%s\n' "$TOC" | grep -q "TABLE DATA public ${TABLE} "; then
+    if ! grep -q "TABLE DATA public ${TABLE} " <<<"$TOC"; then
         rm -f "${TARGET}.part"
         log "ERROR: dump has no data for '${TABLE}' — discarded."
         exit 1
