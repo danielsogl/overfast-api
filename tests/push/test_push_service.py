@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.domain.exceptions import ParserBlizzardError
 from app.domain.push_messages import rank_alert_text
 from app.domain.services.push_service import PushService
 
@@ -119,6 +120,52 @@ _BLIZZARD_DOWN = RuntimeError("blizzard is down")
 
 def _raise() -> None:
     raise _BLIZZARD_DOWN
+
+
+@pytest.mark.asyncio
+async def test_a_failed_check_is_retried_in_the_same_run(storage_db: FakeStorage):
+    await storage_db.upsert_push_subscription("tok-de-1234", "ios", "de", [PLAYER])
+    await _seed(storage_db, _snapshot("gold", 1, 1), _snapshot("platinum", 5, 2))
+    sender = _Sender()
+
+    service, player_service = _service(storage_db, sender)
+    player_service.refresh_player_profile.side_effect = [_BLIZZARD_DOWN, None]
+
+    assert await service.notify_rank_changes() == 1
+    assert [m.token for m in sender.sent] == ["tok-de-1234"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "attempts"),
+    [
+        (_BLIZZARD_DOWN, 2),
+        (ParserBlizzardError(status_code=404, message="Player not found"), 1),
+    ],
+)
+async def test_retries_once_and_never_an_unknown_player(
+    storage_db: FakeStorage, error: Exception, attempts: int
+):
+    await storage_db.upsert_push_subscription("tok-de-1234", "ios", "de", [PLAYER])
+    service, player_service = _service(storage_db, _Sender())
+    player_service.refresh_player_profile.side_effect = error
+
+    assert await service.notify_rank_changes() == 0
+    assert player_service.refresh_player_profile.await_count == attempts
+
+
+@pytest.mark.asyncio
+async def test_retries_are_capped(
+    storage_db: FakeStorage, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("app.domain.services.push_service._MAX_RETRIED_PLAYERS", 1)
+    await storage_db.upsert_push_subscription("tok-de-1234", "ios", "de", ["a", "b"])
+    service, player_service = _service(storage_db, _Sender())
+    player_service.refresh_player_profile.side_effect = _BLIZZARD_DOWN
+
+    await service.notify_rank_changes()
+
+    assert player_service.refresh_player_profile.await_count == 3  # noqa: PLR2004
 
 
 @pytest.mark.asyncio

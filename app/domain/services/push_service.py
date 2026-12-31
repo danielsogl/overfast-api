@@ -24,10 +24,12 @@ from __future__ import annotations
 
 import random
 from datetime import UTC, date, datetime, timedelta
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from app.config import settings
+from app.domain.exceptions import ParserBlizzardError
 from app.domain.ports.push_sender import PushMessage
 from app.domain.push_alerts import (
     changed_heroes,
@@ -63,6 +65,11 @@ _UNRANKED = ""
 # Registrations carry unchecked ids, so the work list needs a ceiling: two
 # Blizzard requests per player have to fit between two four-hourly runs.
 _MAX_POLLED_PLAYERS = 1000
+
+# A failed check gets a second try at the end of the run: Blizzard's timeouts are
+# sporadic, and the next run is four hours away. Capped so that an outage, where
+# every request waits out its timeout, cannot stretch a run into the next one.
+_MAX_RETRIED_PLAYERS = 100
 
 # A patch older than this is never announced. One guard, three embarrassments:
 # the first run after a deploy blasting week-old news to every device, a run
@@ -144,14 +151,32 @@ class PushService:
         logger.info("[push] Polling {} watched players", len(player_ids))
         sent = 0
         gone: list[str] = []
+        retried: set[str] = set()
 
-        for player_id in player_ids:
+        # Grows while it is iterated: a failed player is appended once more.
+        queue = list(player_ids)
+        for player_id in queue:
             try:
                 if await self.player_service.skip_unknown_player_poll(player_id):
                     continue
                 messages = await self._messages_for(player_id)
-            except Exception:  # noqa: BLE001
-                logger.exception("[push] Failed to check {}", player_id)
+            except Exception as exc:  # noqa: BLE001
+                # "Not found" is an answer, and asking again would count twice
+                # towards the player's cooldown.
+                not_found = (
+                    isinstance(exc, ParserBlizzardError)
+                    and exc.status_code == HTTPStatus.NOT_FOUND
+                )
+                if (
+                    not_found
+                    or player_id in retried
+                    or len(retried) >= _MAX_RETRIED_PLAYERS
+                ):
+                    logger.exception("[push] Failed to check {}", player_id)
+                else:
+                    logger.warning("[push] Will retry {}: {}", player_id, exc)
+                    retried.add(player_id)
+                    queue.append(player_id)
                 continue
 
             if not messages:
