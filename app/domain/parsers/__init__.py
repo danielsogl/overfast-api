@@ -15,7 +15,7 @@ from pathlib import Path
 # One global int, so a change to any parser re-parses everything once.
 # Split it into a per-category mapping only if that single re-parse pass ever
 # shows up as a real cost — at this data volume it is a handful of parses.
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 
 # What actually goes into ``data_version``: PARSER_VERSION plus a fingerprint of
 # the CSVs that parsers merge into their output (hitpoints, map uses, ...).
