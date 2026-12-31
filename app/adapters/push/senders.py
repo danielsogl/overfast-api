@@ -168,7 +168,13 @@ class FcmSender:
             return []
 
         async with httpx2.AsyncClient(timeout=_TIMEOUT) as client:
-            access_token = await self._tokens.get(client)
+            try:
+                access_token = await self._tokens.get(client)
+            except httpx2.HTTPError as error:
+                # Raised, this would end the whole poll: every player after this
+                # one would go unchecked until the next run.
+                logger.warning("[push] FCM token exchange failed: {}", error)
+                return []
             if access_token is None:
                 return []
             return [

@@ -369,6 +369,22 @@ class TestFcmSender:
 
         assert gone == []
 
+    @pytest.mark.asyncio
+    async def test_an_unreachable_token_endpoint_does_not_raise(
+        self, service_account_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Raising would end the poll for every player still to be checked."""
+
+        def handler(_: httpx2.Request) -> httpx2.Response:
+            msg = "timed out"
+            raise httpx2.ConnectTimeout(msg)
+
+        _patch_client(monkeypatch, handler)
+
+        gone = await FcmSender(str(service_account_path), "proj").send([ANDROID])
+
+        assert gone == []
+
 
 class TestPushSender:
     @pytest.mark.asyncio
