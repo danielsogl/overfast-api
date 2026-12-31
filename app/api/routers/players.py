@@ -191,14 +191,14 @@ async def search_players(
     limit: Annotated[int, Query(title="Limit of results per page", gt=0)] = 20,
 ) -> Any:
     cache_key = build_cache_key(request)
-    data = await service.search_players(
+    data, cache_ttl = await service.search_players(
         name=name,
         order_by=order_by,
         offset=offset,
         limit=limit,
         cache_key=cache_key,
     )
-    apply_swr_headers(response, settings.search_account_path_cache_timeout, False, 0)
+    apply_swr_headers(response, cache_ttl, False, 0)
     return data
 
 

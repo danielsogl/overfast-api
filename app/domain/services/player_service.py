@@ -186,6 +186,11 @@ _DIFF_SNAPSHOT_LIMIT = 500
 # A search input with a discriminator ("Name-1234") names exactly one account.
 _BATTLETAG_PATTERN = re.compile(r"[^-]+-\d+")
 
+# How people type the separator: "Name#1234" (full-width on Chinese and Japanese
+# keyboards), with spaces around it, or just "Name 1234". A name has no spaces.
+# Runs of whitespace are collapsed first, which keeps the match linear.
+_TYPED_SEPARATOR = re.compile(r" ?[-#\uff03] ?| (?=\d{4,}$)")
+
 # Blizzard's career URLs match the BattleTag name case-sensitively, its name
 # search does not. How many other spellings from the search to try after the
 # typed one 404s: each is one more Blizzard request.
@@ -219,8 +224,10 @@ class PlayerService(BaseService):
         offset: int,
         limit: int,
         cache_key: str,
-    ) -> dict:
+    ) -> tuple[dict, int]:
         """Search for players by name — Valkey-only cache, no persistent storage.
+
+        Returns the result and how many seconds it may be cached.
 
         A full BattleTag resolves to that one account. Blizzard's name search
         cannot do it: its payload has no discriminator, it holds public
@@ -228,16 +235,19 @@ class PlayerService(BaseService):
         come back as up to 100 indistinguishable "Alex" rows, without the
         user's own account whenever it was private or past the cap.
         """
-        # Pasted or autocompleted input: a trailing space or a literal "#"
-        # (full-width on Chinese and Japanese keyboards) matched nobody.
-        name = name.strip().replace("#", "-").replace("\uff03", "-")
+        name = _TYPED_SEPARATOR.sub("-", " ".join(name.split()))
+        cache_ttl = settings.search_account_path_cache_timeout
         try:
             json_data = await fetch_player_search_json(self.blizzard_client, name)
-            exact = (
-                await self._search_exact_battletag(name, json_data)
-                if _BATTLETAG_PATTERN.fullmatch(name)
-                else None
-            )
+            exact = None
+            if _BATTLETAG_PATTERN.fullmatch(name):
+                try:
+                    exact = await self._search_exact_battletag(name, json_data)
+                except Exception as exc:  # noqa: BLE001
+                    logger.info("Exact BattleTag lookup failed for {}: {}", name, exc)
+                    # The name list below may lack the account asked for, so the
+                    # next search has to try again.
+                    cache_ttl = 0
             data = (
                 {"total": 1, "results": [exact][offset : offset + limit]}
                 if exact
@@ -252,26 +262,17 @@ class PlayerService(BaseService):
             )
             raise ParserInternalError(blizzard_url, exc) from exc
 
-        await self._update_api_cache(
-            cache_key, data, settings.search_account_path_cache_timeout
-        )
-        return data
+        if cache_ttl:
+            await self._update_api_cache(cache_key, data, cache_ttl)
+        return data, cache_ttl
 
     async def _search_exact_battletag(
         self, battletag: str, search_json: list[dict]
     ) -> dict | None:
-        """The search result for exactly *battletag*, or None to list by name.
-
-        Best effort: any failure here (unknown tag, Blizzard timeout) falls
-        back to the plain name search the caller already has.
-        """
-        try:
-            _, blizzard_id, resolved = await self._fetch_career_any_casing(
-                battletag, search_json
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.info("Exact BattleTag lookup failed for {}: {}", battletag, exc)
-            return None
+        """The search result for exactly *battletag*, None if it is unknown."""
+        _, blizzard_id, resolved = await self._fetch_career_any_casing(
+            battletag, search_json
+        )
         if blizzard_id is None:
             return None
 

@@ -164,7 +164,7 @@ def test_search_players_ordering(
 def test_search_players_internal_error(client: TestClient):
     with patch(
         "app.domain.services.player_service.PlayerService.search_players",
-        return_value={"invalid_key": "invalid_value"},
+        return_value=({"invalid_key": "invalid_value"}, 0),
     ):
         response = client.get("/players", params={"name": "Test"})
 
@@ -187,3 +187,17 @@ def test_search_players_case_insensitive_with_blizzard_player_id(
     assert result["name"] == "TeKrop"
     assert result["player_id"] == result["blizzard_id"]
     assert "-" not in result["player_id"]
+
+
+def test_failed_battletag_lookup_is_not_cacheable(
+    client: TestClient, player_search_response_mock: Mock
+):
+    """The name list shown instead may lack the account that was asked for."""
+    with patch(
+        "httpx2.AsyncClient.get",
+        side_effect=[player_search_response_mock, TimeoutException("timed out")],
+    ):
+        response = client.get("/players", params={"name": "TeKrop-2217"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.headers["Cache-Control"] == "public, max-age=0"

@@ -1885,7 +1885,7 @@ async def _search(svc: PlayerService, name: str, career: AsyncMock) -> dict:
         ) as search_json,
         patch("app.domain.services.player_service.fetch_player_html", career),
     ):
-        data = await svc.search_players(name, "name:asc", 0, 20, "key")
+        data, _ = await svc.search_players(name, "name:asc", 0, 20, "key")
     search_json.assert_awaited_once()
     return data
 
@@ -1928,11 +1928,30 @@ class TestSearchFindsOneAccount:
     @pytest.mark.asyncio
     async def test_failed_lookup_lists_by_name(self):
         career = AsyncMock(side_effect=RuntimeError("Blizzard timed out"))
-        data = await _search(_make_service(), "Alex-1234", career)
+        cache = AsyncMock()
+        data = await _search(_make_service(cache=cache), "Alex-1234", career)
         assert data["total"] == len(_ALEX_SEARCH)
+        # The account may exist: the next search has to ask again.
+        cache.update_api_cache.assert_not_awaited()
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("name", ["Alex#1234", " Alex-1234 ", "Alex#1234\n"])
+    async def test_completed_lookup_is_cached(self):
+        cache = AsyncMock()
+        await _search(_make_service(cache=cache), "Alex-0000", _career({}))
+        cache.update_api_cache.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Alex#1234",
+            " Alex-1234 ",
+            "Alex#1234\n",
+            "Alex\uff031234",
+            "Alex  #  1234",
+            "Alex 1234",
+        ],
+    )
     async def test_pasted_input_is_cleaned(self, name: str):
         data = await _search(_make_service(), name, _career({"Alex-1234": "bbb|222"}))
         assert data["results"][0]["player_id"] == "bbb%7C222"
