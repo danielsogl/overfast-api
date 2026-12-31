@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v4.31.2 (2026-12-31)
+
+### Bug Fixes
+
+- **heroes**: Decode HTML entities in ability descriptions
+  ([`5c60313`](https://github.com/danielsogl/overfast-api/commit/5c60313bbcb2c7b640dd9dd1990d70a244a3cddb))
+
+### Chores
+
+- Remove unused configuration and outdated documentation
+  ([#108](https://github.com/danielsogl/overfast-api/pull/108),
+  [`c3e2b5a`](https://github.com/danielsogl/overfast-api/commit/c3e2b5a93350677fe40017bb0854c14a63f29a52))
+
+
 ## v4.31.1 (2026-12-31)
 
 ### Bug Fixes
