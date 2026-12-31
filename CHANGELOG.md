@@ -2,6 +2,41 @@
 
 <!-- version list -->
 
+## v4.30.0 (2026-12-31)
+
+### Build System
+
+- **deps**: Bump astral-sh/uv ([#101](https://github.com/danielsogl/overfast-api/pull/101),
+  [`d2fc1ae`](https://github.com/danielsogl/overfast-api/commit/d2fc1ae7b09f2300235f9f1715c3092243cf6fd3))
+
+### Chores
+
+- **infra**: Allow 80 and 443 only from Cloudflare
+  ([`0000bbe`](https://github.com/danielsogl/overfast-api/commit/0000bbeea3c020a51b9c58ba4b956d5d4d6757f5))
+
+- **vps**: Sync Caddyfile with the host
+  ([`91e970e`](https://github.com/danielsogl/overfast-api/commit/91e970ebae6cdae8ed82d7d779e7cde399be58fc))
+
+### Continuous Integration
+
+- Use the same uv version as the image
+  ([`347d0cd`](https://github.com/danielsogl/overfast-api/commit/347d0cdacb424b8beed2037ed3cc45930fdd4179))
+
+### Documentation
+
+- Drop the removed postgres 17 volume
+  ([`f6a3d6e`](https://github.com/danielsogl/overfast-api/commit/f6a3d6e88d85f152d0bc12696900f366fe5f4482))
+
+- **infra**: Describe the Cloudflare proxy and cache rules
+  ([`892860b`](https://github.com/danielsogl/overfast-api/commit/892860b79396e73789aeb5457b511b0ade7c2453))
+
+### Features
+
+- **ops**: Copy each Postgres backup to an S3 bucket
+  ([#103](https://github.com/danielsogl/overfast-api/pull/103),
+  [`9171d1e`](https://github.com/danielsogl/overfast-api/commit/9171d1e8705a180cc264b2ccc2175d3d8224d0d1))
+
+
 ## v4.29.3 (2026-12-28)
 
 ### Bug Fixes
