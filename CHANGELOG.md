@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.30.1 (2026-12-31)
+
+### Bug Fixes
+
+- **players**: Do not cache a BattleTag search whose exact lookup failed
+  ([#104](https://github.com/danielsogl/overfast-api/pull/104),
+  [`066ab51`](https://github.com/danielsogl/overfast-api/commit/066ab5176710b8ea0a24560fbab9360f13fe9703))
+
+
 ## v4.30.0 (2026-12-31)
 
 ### Build System
