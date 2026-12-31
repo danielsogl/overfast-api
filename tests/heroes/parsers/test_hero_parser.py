@@ -118,6 +118,16 @@ class TestAbilityFireModes:
         assert description == "Roll and reload."
         assert fire_modes == []
 
+    def test_html_entities_are_decoded(self):
+        """Seen on Shion: "gain&nbsp;overhealth" reached the clients verbatim."""
+        node = self._node(
+            '<p slot="description">Dash &amp; gain&nbsp;overhealth.&nbsp;</p>'
+        )
+
+        description, _ = parse_ability_description(node)
+
+        assert description == "Dash & gain overhealth."
+
     def test_missing_node_is_not_an_error(self):
         result = parse_ability_description(None)
 

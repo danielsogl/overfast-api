@@ -1,6 +1,7 @@
 """Stateless parser functions for single hero details"""
 
 import re
+from html import unescape
 from http import HTTPStatus
 from typing import TYPE_CHECKING, cast
 
@@ -213,6 +214,8 @@ _TAG = re.compile(r"<[^>]+>")
 
 
 def _clean(text: str) -> str:
+    # The input is serialised HTML, so entities such as &nbsp; are still in it.
+    text = unescape(text)
     return re.sub(r"\s+", " ", text).strip()
 
 
