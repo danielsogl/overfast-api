@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.31.1 (2026-12-31)
+
+### Bug Fixes
+
+- **push**: Keep polling when Google's token endpoint is unreachable
+  ([#107](https://github.com/danielsogl/overfast-api/pull/107),
+  [`3f138ea`](https://github.com/danielsogl/overfast-api/commit/3f138ea7961947708f584ddd15cfe50b74e3e508))
+
+
 ## v4.31.0 (2026-12-31)
 
 ### Features
