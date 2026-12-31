@@ -40,6 +40,47 @@ crontab -l 2>/dev/null | { cat; cat <<'CRON'; } | crontab -
 CRON
 ```
 
+## Off-site backup
+
+`backup-postgres.sh` keeps seven days of dumps in `/var/backups/overfast`. With `/etc/overfast-backup.env`
+present it also uploads each dump to an S3 bucket. Without the file it logs that there is no off-site copy.
+A failed dump or upload is posted to `ALERT_WEBHOOK_URL` (see below) if that is set.
+
+One-time setup:
+
+1. Hetzner console: create a **separate project** for the backups. S3 keys are valid for every bucket in their
+   project, so a key from the project Mercy would also give the server access to `overfast-tofu-state`.
+2. In it, create a private bucket in another location than the server (fsn1), e.g. `nbg1`, with versioning
+   enabled, and generate S3 credentials. Versioning matters because the key on the server can also overwrite
+   and delete.
+3. Let the bucket expire old dumps. The script never deletes there:
+
+   ```bash
+   cat >expiry.json <<'JSON'
+   {"Rules": [{"ID": "expire-dumps", "Status": "Enabled", "Filter": {"Prefix": ""},
+     "Expiration": {"Days": 90}, "NoncurrentVersionExpiration": {"NoncurrentDays": 30}}]}
+   JSON
+   aws s3api put-bucket-lifecycle-configuration --endpoint-url https://nbg1.your-objectstorage.com \
+       --bucket <bucket> --lifecycle-configuration file://expiry.json
+   ```
+
+4. On the server, create `/etc/overfast-backup.env` (`install -m 0600 /dev/null /etc/overfast-backup.env`, then
+   edit it):
+
+   ```
+   S3_BUCKET_URL=https://<bucket>.nbg1.your-objectstorage.com
+   S3_REGION=nbg1
+   S3_ACCESS_KEY_ID=...
+   S3_SECRET_ACCESS_KEY=...
+   ```
+
+5. Run `/opt/overfast-api/scripts/backup-postgres.sh` once. It must end with `Off-site copy stored.`
+
+Keep the credentials in a password manager as well: after losing the server they are what gets the dumps back.
+To restore, download a dump from the Hetzner console and run the `pg_restore` command from the script's header.
+
+The dumps are not encrypted by us. They contain player data and push tokens, so the bucket must stay private.
+
 ## Git access: why the repo is fetched over SSH
 
 `origin` on the host is `git@github.com:...`, not the HTTPS URL you would get

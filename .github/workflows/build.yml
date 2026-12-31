@@ -78,6 +78,9 @@ jobs:
       - name: Run rendered-response eviction test
         run: bash scripts/purge-cache-test.sh
 
+      - name: Run off-site backup test
+        run: bash scripts/offsite-backup-test.sh
+
       # Replaces the stack's volumes, so it has to come after the checks above.
       - name: Run postgres 19 migration test
         run: bash scripts/pg-migration-test.sh
