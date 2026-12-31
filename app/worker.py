@@ -261,9 +261,7 @@ async def notify_rank_changes(
     the player still remembers the game that caused it. The cost is bounded by
     the number of *subscribed* players, not by the user base.
 
-    Pruning runs even when nothing can be delivered: a host without credentials
-    still collects registrations, and letting dead rows accumulate there would
-    hand the poller a work list of devices that left months ago.
+    Without credentials nothing runs here, the pruning included.
     """
     sender = build_push_sender()
     if sender is None:

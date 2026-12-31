@@ -36,4 +36,4 @@ The CSV file containing maps list is `maps.csv`. Data is divided into 5 columns 
 When adding a new map in the list, don't forget to also add its corresponding screenshot in the `static/maps` folder. File format must be `jpg`, and the name must be the value of the `key` in the CSV file. To retrieve screenshots, don't hesitate to consult the [Blizzard Press Center](https://blizzard.gamespress.com).
 
 ## 🤔 Other contributions
-For any other contribution you wish to make, feel free to reach me directly or check [issues page](https://github.com/TeKrop/overfast-api/issues).
+For any other contribution you wish to make, feel free to reach me directly or check [issues page](https://github.com/danielsogl/overfast-api/issues).

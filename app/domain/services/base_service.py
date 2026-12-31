@@ -108,7 +108,7 @@ class BaseService:
         localised refresh writes ``/heroes?locale=de-de``, which the pattern
         below matches and would otherwise delete immediately after writing it.
 
-        ponytail: this also drops other locales' entries, which then rebuild
+        This also drops other locales' entries, which then rebuild
         from their own unchanged storage. Harmless and cheap at this keyspace
         size (~74 entries in production); scope the pattern per locale if that
         ever stops being true.

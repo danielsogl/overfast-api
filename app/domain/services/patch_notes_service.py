@@ -30,7 +30,7 @@ class PatchNotesService(StaticDataService):
         already is English, or its heroes list has never been scraped. Degrading
         is the point — a missing heroes list must not fail a patch notes request.
 
-        ponytail: one extra storage read plus a heroes-page parse per localised
+        One extra storage read plus a heroes-page parse per localised
         request. Memoise per locale if that ever shows up in a profile.
         """
         if locale == Locale.ENGLISH_US:

@@ -79,20 +79,6 @@ services:
       resources:
         limits:
           memory: 256m
-    volumes:
-      - ${APP_VOLUME_PATH:-/tmp}/worker-logs:/code/logs
-      # Push credentials, read-only. APNS_KEY_PATH / FCM_SERVICE_ACCOUNT_PATH in .env
-      # point into this mount. Absent on a host that has not provisioned them,
-      # which simply leaves push disabled.
-      #
-      # Defaults to the project directory, not /tmp, and deliberately differs
-      # from the log mounts above. APP_VOLUME_PATH is unset on the production
-      # host -- `env_file: ${APP_VOLUME_PATH:-.}/.env` is what proves it, since
-      # the API would have no configuration at all otherwise -- so a /tmp
-      # default is not a fallback here, it is the live path. Logs may be lost
-      # to a reboot; signing keys becoming unreadable would silently disable
-      # push until someone re-copied them.
-      - ${APP_VOLUME_PATH:-.}/secrets:/code/secrets:ro
     depends_on:
       valkey:
         condition: service_healthy
@@ -176,23 +162,6 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget --spider --quiet http://localhost || exit 1"]
-      interval: 5s
-      timeout: 2s
-
-  reverse-proxy:
-    profiles:
-      - testing
-    image: nginx:alpine
-    ports:
-      - "8080:80"
-    volumes:
-      - ./build/reverse-proxy/default.conf:/etc/nginx/conf.d/default.conf
-      - ./build/reverse-proxy/nginx.conf:/etc/nginx/nginx.conf
-    depends_on:
-      nginx:
-        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "wget --spider --quiet http://localhost || exit 1"]
       interval: 5s

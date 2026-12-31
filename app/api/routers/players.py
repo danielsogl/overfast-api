@@ -54,10 +54,6 @@ from app.infrastructure.logger import logger
 # monopolise the throttle for everyone.
 MAX_BATCH_SUMMARIES = 20
 
-# ponytail: module constant instead of a Settings field — this router doesn't
-# own app/config.py (a parallel change is touching PlayerService). Move this to
-# Settings as `batch_summaries_timeout` when that lands.
-#
 # Tasks still in flight when the batch timeout elapses keep running in the
 # background so the throttle budget already spent on them isn't wasted and the
 # next request finds a warm cache. This set holds a live reference to each one
@@ -104,8 +100,7 @@ async def get_player_common_parameters(
         title="Player unique name",
         description=(
             'Identifier of the player : BattleTag (with "#" replaced by "-"). '
-            "You can also put your username if you're the only one using it on Blizzard. "
-            "Be careful, letter case (capital/non-capital letters) is important !"
+            "You can also put your username if you're the only one using it on Blizzard."
         ),
         examples=["TeKrop-2217", "TeKrop"],
     ),
@@ -373,7 +368,7 @@ async def get_players_summaries(
         batch_is_stale = batch_is_stale or is_stale
         batch_age = max(batch_age, age)
 
-    # ponytail: the batch response is deliberately not cached under its own key.
+    # The batch response is deliberately not cached under its own key.
     # Every entry is already cached individually by get_player_summary, and a
     # second copy keyed on the id-list would give each distinct friend-list
     # permutation its own Valkey entry — cache pollution under volatile-lru.
