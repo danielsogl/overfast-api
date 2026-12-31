@@ -97,6 +97,15 @@ class PlayerShort(BaseModel):
 class PlayerSearchResult(BaseModel):
     total: int = Field(..., description="Total number of results", examples=[42], ge=0)
     results: list[PlayerShort] = Field(..., description="List of players found")
+    battletag_found: bool | None = Field(
+        None,
+        description=(
+            "Whether the account named by a full BattleTag was found. If false, the "
+            "results are other players with the same name. Null when the search was "
+            "for a name only, or when Blizzard did not answer the lookup."
+        ),
+        examples=[True],
+    )
 
 
 # Player career

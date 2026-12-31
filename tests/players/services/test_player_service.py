@@ -1898,6 +1898,7 @@ class TestSearchFindsOneAccount:
         )
         assert data["total"] == 1
         assert data["results"][0]["player_id"] == "bbb%7C222"
+        assert data["battletag_found"] is True
 
     @pytest.mark.asyncio
     async def test_account_missing_from_name_search_is_still_returned(self):
@@ -1924,6 +1925,7 @@ class TestSearchFindsOneAccount:
     async def test_unknown_battletag_lists_by_name(self):
         data = await _search(_make_service(), "Alex-0000", _career({}))
         assert data["total"] == len(_ALEX_SEARCH)
+        assert data["battletag_found"] is False
 
     @pytest.mark.asyncio
     async def test_failed_lookup_lists_by_name(self):
@@ -1961,6 +1963,7 @@ class TestSearchFindsOneAccount:
         career = _career({})
         data = await _search(_make_service(), "alex", career)
         assert data["total"] == len(_ALEX_SEARCH)
+        assert data["battletag_found"] is None
         career.assert_not_awaited()
 
 
