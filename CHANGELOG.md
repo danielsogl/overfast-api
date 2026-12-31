@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v4.31.3 (2026-12-31)
+
+### Bug Fixes
+
+- **heroes**: Re-parse stored hero pages for the decoded texts
+  ([`5e7c54a`](https://github.com/danielsogl/overfast-api/commit/5e7c54ac321b5467dae35d80e1d67deb768ba8a3))
+
+
 ## v4.31.2 (2026-12-31)
 
 ### Bug Fixes
