@@ -34,7 +34,11 @@ def test_search_players_no_result(client: TestClient):
         response = client.get("/players", params={"name": "Player"})
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {"total": 0, "results": []}
+    assert response.json() == {
+        "total": 0,
+        "results": [],
+        "battletag_found": None,
+    }
 
 
 @pytest.mark.parametrize(
@@ -201,3 +205,5 @@ def test_failed_battletag_lookup_is_not_cacheable(
 
     assert response.status_code == status.HTTP_200_OK
     assert response.headers["Cache-Control"] == "public, max-age=0"
+    # Not false: Blizzard did not say the account does not exist.
+    assert response.json()["battletag_found"] is None

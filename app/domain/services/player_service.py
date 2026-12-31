@@ -240,9 +240,11 @@ class PlayerService(BaseService):
         try:
             json_data = await fetch_player_search_json(self.blizzard_client, name)
             exact = None
+            battletag_found = None
             if _BATTLETAG_PATTERN.fullmatch(name):
                 try:
                     exact = await self._search_exact_battletag(name, json_data)
+                    battletag_found = exact is not None
                 except Exception as exc:  # noqa: BLE001
                     logger.info("Exact BattleTag lookup failed for {}: {}", name, exc)
                     # The name list below may lack the account asked for, so the
@@ -255,6 +257,7 @@ class PlayerService(BaseService):
                     json_data, name, order_by, offset, limit
                 )
             )
+            data["battletag_found"] = battletag_found
         except ParserParsingError as exc:
             search_name = name.split("-", 1)[0]
             blizzard_url = (
