@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.31.0 (2026-12-31)
+
+### Features
+
+- **players**: Say whether a searched BattleTag was found
+  ([#106](https://github.com/danielsogl/overfast-api/pull/106),
+  [`ee325dc`](https://github.com/danielsogl/overfast-api/commit/ee325dc1c9b96c1f66977af6d7ab110fd8f29d72))
+
+
 ## v4.30.2 (2026-12-31)
 
 ### Bug Fixes
